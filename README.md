@@ -19,7 +19,7 @@ A modern, mobile-first ordering web application and Progressive Web App (PWA) fo
 - **Pack Size**: **50 pieces per pack** across all 54 items
 - **Payment Policy**:
   - **Eluru**: Cash on Delivery (**COD**) available
-  - **All Other Cities / Areas / States**: Advance payment required after contacting the SLG team for pricing (protects against fake/cancelled outstation COD orders)
+  - **All Other Cities / Areas / States**: Advance payment required via official UPI **`9849052800-2@ybl`** (QR code + copy button + UTR submission) after contacting the SLG team for pricing (protects against fake/cancelled outstation COD orders)
 - **Pricing**: **Price on Request** — Contact SLG directly for flexible custom pricing
 - **Delivery Coverage**: **Pan-India (All India)**
 
@@ -50,12 +50,15 @@ The app sends automatic HTML emails via Gmail SMTP when:
 3. In **Render Dashboard** ➔ Your Web Service ➔ **Environment**, add:
    - `SMTP_EMAIL` = `Slgmanufacturers@gmail.com`
    - `SMTP_APP_PASSWORD` = `<your-16-character-app-password>`
+   - *(Optional HTTPS fallback for Render Free tier if outbound SMTP ports are restricted: set `BREVO_API_KEY` or `RESEND_API_KEY` instead.)*
 4. Save changes & redeploy. Use **Settings & Gmail → Send Test Email** in the Admin Hub to verify!
 
 ---
 
-## 🚀 Live Hosting
+## 🚀 Live Hosting & Custom Domain (`slgeco.com`)
 
-- **GitHub**: [Ganapathi-PlateBussinessWebsite](https://github.com/yashwanthPathiwada/Ganapathi-PlateBussinessWebsite)
-- **Primary Domain**: [https://slgeco.com](https://slgeco.com) *(Render origin: [ganapathi-platebussinesswebsite.onrender.com](https://ganapathi-platebussinesswebsite.onrender.com/))*
+- **GitHub Repository**: Rename `Ganapathi-PlateBussinessWebsite` ➔ `slgeco` in **GitHub → Settings → Repository name**, then update local remote:
+  `git remote set-url origin https://github.com/yashwanthPathiwada/slgeco.git`
+- **Primary Domain**: [https://slgeco.com](https://slgeco.com) *(Current Render origin: [ganapathi-platebussinesswebsite.onrender.com](https://ganapathi-platebussinesswebsite.onrender.com/))*
+- **DNS Setup**: Register `slgeco.com`, add `slgeco.com` & `www.slgeco.com` under **Render → Settings → Custom Domains**, add the `A`/`CNAME` records at your registrar, then submit `https://slgeco.com/sitemap.xml` in Google Search Console.
 - **SEO Endpoints**: `/robots.txt` and `/sitemap.xml` configured for `https://slgeco.com`

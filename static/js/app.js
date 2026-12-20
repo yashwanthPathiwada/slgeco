@@ -21,7 +21,59 @@ const CONTACT_PHONES = [
 ];
 const PRIMARY_PHONE = '9849052800';
 const COMPANY_EMAIL = 'Slgmanufacturers@gmail.com';
+const ADVANCE_UPI_ID = '9849052800-2@ybl';
 const COMPANY_ADDRESS = '8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Eluru District, Andhra Pradesh 534001';
+
+function getAdvanceUpiId() {
+  return (APP_STATE && APP_STATE.settings && APP_STATE.settings.advance_upi_id) || ADVANCE_UPI_ID;
+}
+
+function getUpiDeepLink(orderId) {
+  const pa = encodeURIComponent(getAdvanceUpiId());
+  const pn = encodeURIComponent('SLG Eco Plates');
+  const tn = encodeURIComponent(`SLG Order ${orderId || 'ADVANCE'}`);
+  return `upi://pay?pa=${pa}&pn=${pn}&cu=INR&tn=${tn}`;
+}
+
+function copyUpiId(upi) {
+  const val = upi || getAdvanceUpiId();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(val).then(() => {
+      showToast(`UPI ID copied: ${val}`);
+    }).catch(() => {
+      prompt('Copy SLG Official UPI ID:', val);
+    });
+  } else {
+    prompt('Copy SLG Official UPI ID:', val);
+  }
+}
+
+async function submitOrderUtr(orderId, inputId) {
+  const inp = document.getElementById(inputId);
+  const utr = inp ? inp.value.trim() : '';
+  if (utr.length < 8) {
+    showToast('Please enter a valid UPI Transaction / UTR ID (at least 8 characters).', 'error');
+    if (inp) inp.focus();
+    return;
+  }
+  try {
+    const res = await apiRequest(`/api/orders/${orderId}/submit-upi`, {
+      method: 'POST',
+      body: { upi_ref_id: utr }
+    });
+    showToast(res.message || 'UTR submitted for verification!');
+    if (APP_STATE.lastPlacedOrder && APP_STATE.lastPlacedOrder.order_id === orderId) {
+      APP_STATE.lastPlacedOrder.upi_ref_id = res.upi_ref_id;
+      APP_STATE.lastPlacedOrder.payment_status = res.payment_status;
+    }
+    if (APP_STATE.user) {
+      await loadCustomerOrders(true);
+    }
+    renderApp();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
 
 const APP_STATE = {
   lang: localStorage.getItem('slg_lang') || 'en',
@@ -2057,25 +2109,47 @@ function renderCheckoutPaymentPolicyInner(isEluru) {
       </div>
     `;
   }
+  const advanceUpi = getAdvanceUpiId();
   return `
     <h3 class="text-xs sm:text-sm font-bold text-amber-900 font-serif border-b border-amber-100 pb-2">
-      🔒 Payment Policy (Outside Eluru — No COD)
+      💳 Advance Payment via UPI (Outside Eluru — No COD)
     </h3>
-    <div class="p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-2.5">
+    <div class="p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-3">
       <div class="flex items-start gap-2.5">
         <span class="text-lg">⚠️</span>
         <div class="space-y-1">
           <p class="text-xs sm:text-sm font-bold text-amber-900">Advance Payment Required for Other Cities & States</p>
           <p class="text-xs text-amber-800 leading-relaxed">
-            To prevent fake or cancelled long-distance orders, <strong>Cash on Delivery (COD) is available only for Eluru</strong>.
-            For other cities, towns & states, please submit your order request and <strong>contact our SLG team for pricing & payment confirmation</strong> — once confirmed, your order will be dispatched promptly!
+            <strong>Cash on Delivery (COD) is available only for Eluru.</strong>
+            For other cities, towns & states, please confirm the final price with our SLG team first, then pay the advance to our official UPI ID below before dispatch.
           </p>
         </div>
       </div>
+
+      <div class="bg-white rounded-xl border border-amber-200 p-3 flex flex-col sm:flex-row items-center gap-3">
+        <img src="/api/upi/qr?order_id=SLG-ADVANCE" alt="SLG Advance Payment UPI QR" class="w-28 h-28 rounded-lg border border-[#E5DFD3] bg-white p-1 shrink-0">
+        <div class="flex-1 space-y-2 text-center sm:text-left w-full">
+          <div>
+            <span class="text-[10px] font-bold uppercase text-gray-500 block">Official SLG Advance UPI ID</span>
+            <div class="flex items-center justify-center sm:justify-start gap-2 mt-0.5 flex-wrap">
+              <span class="font-mono font-extrabold text-[#1F6B3A] text-sm bg-[#EBF5E9] px-2.5 py-1 rounded-lg border border-[#1F6B3A]/20">${advanceUpi}</span>
+              <button type="button" onclick="copyUpiId('${advanceUpi}')" class="bg-[#1F6B3A] hover:bg-[#18532D] text-white text-[10px] font-bold px-2.5 py-1.5 rounded-lg">📋 Copy UPI</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap justify-center sm:justify-start gap-2">
+            <a href="${getUpiDeepLink('SLG-ADVANCE')}" class="bg-[#5F259F] hover:opacity-90 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg">📱 Open UPI App (PhonePe/GPay)</a>
+          </div>
+          <div class="pt-1">
+            <label for="checkout-utr" class="block text-[10px] font-bold text-gray-600 mb-1">Optional: Already paid advance? Enter UTR / Transaction Ref ID:</label>
+            <input type="text" id="checkout-utr" placeholder="12-digit UTR / UPI Ref ID (optional now)" class="w-full p-2 bg-[#FAF8F2] border border-[#E5DFD3] rounded-lg text-xs font-mono focus:outline-none focus:border-[#1F6B3A]">
+          </div>
+        </div>
+      </div>
+
       <div class="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
         <a href="tel:9849052800" class="bg-[#1F6B3A] text-white px-3 py-1.5 rounded-lg">📞 Call 9849052800 (1st)</a>
         <a href="tel:8309729149" class="bg-white border border-[#1F6B3A] text-[#1F6B3A] px-3 py-1.5 rounded-lg">📞 8309729149 (2nd)</a>
-        <a href="https://api.whatsapp.com/send?phone=919849052800&text=Namaste%20SLG!%20I%20am%20ordering%20from%20outside%20Eluru.%20Please%20share%20price%20%26%20payment%20details." target="_blank" class="bg-[#25D366] text-white px-3 py-1.5 rounded-lg">💬 WhatsApp SLG</a>
+        <a href="https://api.whatsapp.com/send?phone=919849052800&text=Namaste%20SLG!%20I%20am%20ordering%20from%20outside%20Eluru.%20Please%20share%20price%20for%20advance%20UPI%20payment%20(${encodeURIComponent(advanceUpi)})." target="_blank" class="bg-[#25D366] text-white px-3 py-1.5 rounded-lg">💬 WhatsApp SLG</a>
       </div>
     </div>
   `;
@@ -2236,6 +2310,15 @@ async function submitFinalOrder() {
     const combinedNotes = `${safeSelectedText ? `[Safe Delivery: ${safeSelectedText}] ` : ''}${customNotes}`.trim();
 
     const isEluruOrder = isEluruAddressText(deliveryCity, deliveryPincode, deliveryAddressText);
+    const utrEl = document.getElementById('checkout-utr');
+    const upiRefId = (!isEluruOrder && utrEl) ? utrEl.value.trim() : '';
+    if (upiRefId && upiRefId.length < 8) {
+      showToast('Please enter a valid UPI Transaction / UTR Reference ID (at least 8 characters), or leave it blank to pay after contacting SLG.', 'error');
+      utrEl.focus();
+      if (btn) { btn.disabled = false; btn.innerHTML = `<span id="confirm-order-btn-text">Submit Order Request (Advance Payment)</span>`; }
+      return;
+    }
+
     const payload = {
       customer_name: contactName,
       customer_mobile: contactMobile,
@@ -2245,7 +2328,8 @@ async function submitFinalOrder() {
       delivery_pincode: deliveryPincode,
       delivery_notes: combinedNotes,
       items: APP_STATE.cart,
-      payment_mode: isEluruOrder ? 'COD' : 'Advance Payment'
+      payment_mode: isEluruOrder ? 'COD' : 'Advance Payment',
+      upi_ref_id: upiRefId
     };
 
     const res = await apiRequest('/api/orders', { method: 'POST', body: payload });
@@ -2267,6 +2351,7 @@ async function submitFinalOrder() {
 function renderOrderSuccessView() {
   const o = APP_STATE.lastPlacedOrder || { order_id: 'SLG-2612-0001', payment_mode: 'COD', is_eluru: true };
   const isEluru = o.is_eluru !== false && o.payment_mode === 'COD';
+  const advanceUpi = o.advance_upi_id || getAdvanceUpiId();
 
   return `
     <div class="max-w-md mx-auto px-4 pt-8 text-center space-y-5">
@@ -2274,7 +2359,7 @@ function renderOrderSuccessView() {
 
       <div class="space-y-1">
         <h1 class="text-xl sm:text-2xl font-bold font-serif text-[#1F6B3A]">${isEluru ? 'Order Placed Successfully!' : 'Order Request Received!'}</h1>
-        <p class="text-xs text-gray-600">${isEluru ? 'Thank you for choosing SLG — Sri Lakshmi Ganapathi Eco Plates Manufacturers!' : 'Outside Eluru delivery requires advance payment after confirming pricing with our SLG team.'}</p>
+        <p class="text-xs text-gray-600">${isEluru ? 'Thank you for choosing SLG — Sri Lakshmi Ganapathi Eco Plates Manufacturers!' : 'Outside Eluru delivery requires advance payment via UPI after confirming pricing with our SLG team.'}</p>
       </div>
 
       <div class="bg-white rounded-2xl border border-[#E5DFD3] p-5 text-left space-y-3 shadow-sm text-xs">
@@ -2284,17 +2369,50 @@ function renderOrderSuccessView() {
         </div>
         <div class="flex justify-between border-b border-gray-100 pb-2">
           <span class="text-gray-500">Payment Policy:</span>
-          <span class="font-bold ${isEluru ? 'text-[#1F6B3A]' : 'text-amber-700'}">${isEluru ? 'Cash on Delivery (Eluru)' : 'Advance Payment Required'}</span>
+          <span class="font-bold ${isEluru ? 'text-[#1F6B3A]' : 'text-amber-700'}">${isEluru ? 'Cash on Delivery (Eluru)' : 'Advance Payment via UPI'}</span>
         </div>
         <div class="flex justify-between border-b border-gray-100 pb-2">
           <span class="text-gray-500">Status:</span>
           <span class="font-bold text-gray-800">${o.payment_status || (isEluru ? 'COD (Eluru)' : 'Payment Pending - Contact SLG')}</span>
         </div>
+        ${!isEluru && o.upi_ref_id ? `
+          <div class="flex justify-between border-b border-gray-100 pb-2">
+            <span class="text-gray-500">Submitted UTR:</span>
+            <span class="font-mono font-bold text-[#1F6B3A]">${o.upi_ref_id}</span>
+          </div>
+        ` : ''}
         <div class="flex justify-between">
           <span class="text-gray-500">Email Updates:</span>
           <span class="font-bold text-green-700">${o.customer_email || 'Gmail Enabled'}</span>
         </div>
       </div>
+
+      ${!isEluru ? `
+        <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 text-left space-y-3 text-xs">
+          <p class="font-bold text-amber-900">💳 Pay Advance via Official SLG UPI (Outside Eluru)</p>
+          <div class="bg-white rounded-xl border border-amber-200 p-3 flex flex-col items-center gap-2 text-center">
+            <img src="/api/upi/qr?order_id=${encodeURIComponent(o.order_id)}" alt="SLG UPI QR for ${o.order_id}" class="w-32 h-32 rounded-lg border border-[#E5DFD3] p-1">
+            <div class="flex items-center justify-center gap-2 flex-wrap">
+              <span class="font-mono font-extrabold text-[#1F6B3A] text-sm bg-[#EBF5E9] px-2.5 py-1 rounded-lg">${advanceUpi}</span>
+              <button type="button" onclick="copyUpiId('${advanceUpi}')" class="bg-[#1F6B3A] text-white text-[10px] font-bold px-2.5 py-1.5 rounded-lg">📋 Copy</button>
+            </div>
+            <a href="${getUpiDeepLink(o.order_id)}" class="bg-[#5F259F] text-white text-[11px] font-bold px-3.5 py-1.5 rounded-lg">📱 Open PhonePe / GPay / Paytm</a>
+          </div>
+          ${o.upi_ref_id ? `
+            <p class="text-green-800 font-semibold text-center bg-green-50 border border-green-200 rounded-lg p-2">
+              ✅ UTR <span class="font-mono">${o.upi_ref_id}</span> submitted! SLG team will verify and dispatch your order.
+            </p>
+          ` : `
+            <div class="space-y-1.5">
+              <label class="block text-[11px] font-bold text-amber-900">Already paid advance? Submit UTR / Ref ID:</label>
+              <div class="flex gap-2">
+                <input type="text" id="success-utr-input" placeholder="Enter 12-digit UTR / Ref ID" class="flex-1 p-2 bg-white border border-amber-300 rounded-lg text-xs font-mono focus:outline-none focus:border-[#1F6B3A]">
+                <button type="button" onclick="submitOrderUtr('${o.order_id}', 'success-utr-input')" class="bg-[#1F6B3A] text-white font-bold px-3 py-2 rounded-lg text-xs">Submit</button>
+              </div>
+            </div>
+          `}
+        </div>
+      ` : ''}
 
       <div class="${isEluru ? 'bg-[#EBF5E9] border-[#CDE3CE]' : 'bg-amber-50 border-amber-300'} border rounded-xl p-3 text-xs text-gray-800 space-y-1">
         <p class="font-bold ${isEluru ? 'text-[#1F6B3A]' : 'text-amber-900'}">📞 ${isEluru ? 'Contact SLG for Price Confirmation:' : 'Contact SLG Now for Price & Advance Payment:'}</p>
@@ -2468,7 +2586,7 @@ function renderCustomerOrderCard(o) {
         </div>
 
         <div class="text-right">
-          <span class="text-[11px] font-bold text-[#1F6B3A]">Cash on Delivery</span>
+          <span class="text-[11px] font-bold ${o.payment_mode === 'COD' ? 'text-[#1F6B3A]' : 'text-amber-700'}">${o.payment_mode === 'COD' ? 'Cash on Delivery (Eluru)' : 'Advance Payment (UPI)'}</span>
           <div class="mt-1 flex items-center justify-end gap-1.5">
             ${!isCancelled && o.order_status !== 'Delivered' ? `
               <span class="relative flex h-2 w-2">
@@ -2547,6 +2665,27 @@ function renderCustomerOrderCard(o) {
           </div>
         ` : ''}
       </div>
+
+      ${!isCancelled && o.payment_mode !== 'COD' && o.payment_status !== 'Advance Paid (Confirmed)' && o.payment_status !== 'Delivered (Advance Paid)' && o.payment_status !== 'Verified' ? `
+        <div class="p-3 bg-amber-50 border border-amber-300 rounded-xl space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-amber-900">💳 Advance Payment UPI (Outside Eluru)</span>
+            <div class="flex items-center gap-1.5">
+              <span class="font-mono font-extrabold text-[#1F6B3A] bg-white px-2 py-0.5 rounded border border-amber-200">${getAdvanceUpiId()}</span>
+              <button type="button" onclick="copyUpiId('${getAdvanceUpiId()}')" class="bg-[#1F6B3A] text-white text-[10px] font-bold px-2 py-0.5 rounded">Copy</button>
+            </div>
+          </div>
+          ${o.upi_ref_id ? `
+            <p class="text-[11px] text-green-800 font-semibold">✅ Submitted UTR: <span class="font-mono">${o.upi_ref_id}</span> (SLG team verification pending)</p>
+          ` : `
+            <div class="flex flex-wrap gap-2 items-center">
+              <a href="${getUpiDeepLink(o.id)}" class="bg-[#5F259F] text-white text-[10px] font-bold px-2.5 py-1.5 rounded-lg">📱 Open UPI App</a>
+              <input type="text" id="cust-utr-${o.id}" placeholder="Enter UTR / Ref ID after paying" class="flex-1 min-w-[150px] p-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-mono">
+              <button type="button" onclick="submitOrderUtr('${o.id}', 'cust-utr-${o.id}')" class="bg-[#1F6B3A] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg">Submit UTR</button>
+            </div>
+          `}
+        </div>
+      ` : ''}
 
       <!-- Itemized list preview -->
       <div class="bg-[#FAF8F2] rounded-xl p-3 space-y-1 text-xs">
@@ -2653,7 +2792,7 @@ function openOrderInvoiceModal(orderId) {
           </div>
 
           <div class="p-2.5 bg-[#EBF5E9] border border-[#CDE3CE] rounded-lg text-[11px] text-[#1F6B3A]">
-            <strong>Payment:</strong> Cash on Delivery (COD) • Contact us for price details: <b>9849052800</b>, <b>8309729149</b>, <b>9642677869</b> | <b>${COMPANY_EMAIL}</b>
+            <strong>Payment:</strong> ${o.payment_mode === 'COD' ? 'Cash on Delivery (COD - Eluru)' : `Advance Payment via UPI (${getAdvanceUpiId()})${o.upi_ref_id ? ' • UTR: ' + o.upi_ref_id : ''}`} • Contact us for price details: <b>9849052800</b>, <b>8309729149</b>, <b>9642677869</b> | <b>${COMPANY_EMAIL}</b>
           </div>
 
           <div class="text-center text-[10px] text-gray-400 pt-2 border-t border-gray-100">
@@ -4104,9 +4243,16 @@ function renderOwnerOrderCard(o) {
         </div>
 
         <div class="flex items-center gap-2">
-          <span class="text-[11px] font-bold text-[#1F6B3A]">Cash on Delivery</span>
+          <span class="text-[11px] font-bold ${o.payment_mode === 'COD' ? 'text-[#1F6B3A]' : 'text-amber-700'}">${o.payment_mode === 'COD' ? 'COD (Eluru)' : 'Advance UPI (Outstation)'}</span>
         </div>
       </div>
+
+      ${o.payment_mode !== 'COD' && o.upi_ref_id ? `
+        <div class="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-bold text-amber-900">💳 Submitted UPI UTR / Ref ID: <span class="font-mono text-[#1F6B3A] bg-white px-2 py-0.5 rounded border border-amber-200">${o.upi_ref_id}</span></span>
+          <span class="text-[11px] text-amber-800">Verify in ${getAdvanceUpiId()}</span>
+        </div>
+      ` : ''}
 
       <!-- Customer & Delivery Info -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -4857,7 +5003,7 @@ function renderOwnerSettingsTab() {
     <div class="max-w-2xl bg-white rounded-2xl border border-[#E5DFD3] p-5 sm:p-6 shadow-sm space-y-5 text-xs">
       <div class="border-b border-[#E5DFD3] pb-3">
         <h3 class="text-sm font-bold text-gray-800 font-serif">Store & Gmail Notification Settings</h3>
-        <p class="text-[11px] text-gray-500">Sri Lakshmi Ganapathi - Eco Plates Manufacturers • COD Only • All-India Delivery</p>
+        <p class="text-[11px] text-gray-500">Sri Lakshmi Ganapathi - Eco Plates Manufacturers • COD (Eluru) & Advance UPI (Outside Eluru) • All-India Delivery</p>
       </div>
 
       <!-- Gmail Alert Status Card -->
@@ -4865,13 +5011,13 @@ function renderOwnerSettingsTab() {
         <div class="flex items-center justify-between">
           <span class="font-bold text-gray-900">📧 Gmail Notifications: ${COMPANY_EMAIL}</span>
           <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${configured ? 'bg-[#1F6B3A] text-white' : 'bg-amber-200 text-amber-900'}">
-            ${configured ? 'ACTIVE' : 'APP PASSWORD NEEDED'}
+            ${configured ? `ACTIVE (${(s.email_provider || 'smtp').toUpperCase()})` : 'SETUP NEEDED'}
           </span>
         </div>
         <p class="text-[11px] text-gray-700 leading-relaxed">
           ${configured
-            ? 'All new orders are automatically emailed to <b>Slgmanufacturers@gmail.com</b>, and customers automatically get emails when status becomes <b>Out for Delivery</b> or <b>Delivered</b>.'
-            : 'To enable live Gmail sending on Render, add Environment Variables: <code>SMTP_EMAIL=Slgmanufacturers@gmail.com</code> and <code>SMTP_APP_PASSWORD=&lt;16-character Google App Password&gt;</code>.'}
+            ? 'All new orders & advance UPI UTR submissions are automatically emailed to <b>Slgmanufacturers@gmail.com</b>, and customers automatically get emails when status becomes <b>Out for Delivery</b> or <b>Delivered</b>.'
+            : 'To enable live email sending on Render, add Environment Variables: <code>SMTP_EMAIL=Slgmanufacturers@gmail.com</code> and <code>SMTP_APP_PASSWORD=&lt;16-character Google App Password&gt;</code> (or <code>BREVO_API_KEY</code> / <code>RESEND_API_KEY</code> for HTTPS sending on Render Free tier).'}
         </p>
         <div class="flex gap-2 pt-1">
           <input type="email" id="test-email-to" value="${COMPANY_EMAIL}" class="flex-1 p-2 bg-white border border-[#E5DFD3] rounded-lg text-xs">
@@ -4881,6 +5027,11 @@ function renderOwnerSettingsTab() {
 
       <form onsubmit="handleSaveStoreSettings(event)" class="space-y-4">
         <div>
+          <label class="block font-bold text-gray-700 mb-1">Advance Payment UPI ID (Outside Eluru Orders)</label>
+          <input type="text" id="set-advance-upi" value="${s.advance_upi_id || ADVANCE_UPI_ID}" class="w-full p-2 bg-[#FAF8F2] border border-[#E5DFD3] rounded font-mono font-bold text-[#1F6B3A]">
+          <p class="text-[10px] text-gray-500 mt-1">Shown with QR code & copy button ONLY for outside-Eluru orders. Eluru stays Cash on Delivery (COD).</p>
+        </div>
+        <div>
           <label class="block font-bold text-gray-700 mb-1">Business Opening Hours</label>
           <input type="text" id="set-hours" value="${s.opening_hours || '7:30 AM - 9:00 PM (Monday - Sunday)'}" class="w-full p-2 bg-[#FAF8F2] border border-[#E5DFD3] rounded">
         </div>
@@ -4888,7 +5039,7 @@ function renderOwnerSettingsTab() {
           <p><strong>1st Priority Phone:</strong> +91 9849052800 (Always Available)</p>
           <p><strong>2nd Priority Phone:</strong> +91 8309729149</p>
           <p><strong>3rd Priority Phone:</strong> +91 9642677869</p>
-          <p><strong>Payment Mode:</strong> Cash on Delivery (COD) Only</p>
+          <p><strong>Payment Policy:</strong> COD for Eluru Only • Advance UPI (${s.advance_upi_id || ADVANCE_UPI_ID}) for Outside Eluru</p>
         </div>
         <button type="submit" class="w-full bg-[#1F6B3A] text-white font-bold py-2.5 rounded-xl shadow-md">Save Settings</button>
       </form>
@@ -4920,7 +5071,12 @@ async function handleSaveStoreSettings(event) {
   try {
     await apiRequest('/api/owner/settings', {
       method: 'PUT',
-      body: { settings: { opening_hours: document.getElementById('set-hours').value } }
+      body: {
+        settings: {
+          opening_hours: document.getElementById('set-hours').value,
+          advance_upi_id: (document.getElementById('set-advance-upi')?.value || ADVANCE_UPI_ID).trim()
+        }
+      }
     });
     showToast("Store settings saved successfully!");
     await loadInitialData();

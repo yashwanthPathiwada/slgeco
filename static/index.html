@@ -114,13 +114,13 @@
   <!-- Force Refresh Service Worker Cache -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js?v=3.1').then(function(reg) {
+      navigator.serviceWorker.register('/sw.js?v=3.2').then(function(reg) {
         reg.update();
       }).catch(function() {});
     }
   </script>
 
   <!-- Main Application Script -->
-  <script src="/static/js/app.js?v=3.1"></script>
+  <script src="/static/js/app.js?v=3.2"></script>
 </body>
 </html>

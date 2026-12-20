@@ -305,6 +305,7 @@ def default_settings():
         'business_phones': '9849052800, 8309729149, 9642677869',
         'owner_mobile': '9849052800',
         'company_email': 'Slgmanufacturers@gmail.com',
+        'advance_upi_id': '9849052800-2@ybl',
         'delivery_coverage': 'All India Delivery',
         'site_url': 'https://slgeco.com'
     }

@@ -11,16 +11,18 @@ from datetime import datetime, timedelta
 import io
 import csv
 import urllib.parse
+import urllib.request
 
 from flask import Flask, request, jsonify, send_from_directory, send_file, Response
 import jwt
+import qrcode
 from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "slg_store.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-# Company Constants (Updated Brand: SLG ECO PLATES, slgeco.com, 3 Priority Phones, Company Gmail)
+# Company Constants (Updated Brand: SLG ECO PLATES, slgeco.com, 3 Priority Phones, Company Gmail, Advance UPI)
 SITE_DOMAIN = "slgeco.com"
 SITE_URL = "https://slgeco.com"
 COMPANY_NAME = "SRI LAKSHMI GANAPATHI - ECO PLATES MANUFACTURERS"
@@ -32,6 +34,7 @@ SECONDARY_PHONE = "8309729149"
 THIRD_PHONE = "9642677869"
 COMPANY_PHONES_STR = "9849052800, 8309729149, 9642677869"
 COMPANY_EMAIL = "Slgmanufacturers@gmail.com"
+ADVANCE_UPI_ID = "9849052800-2@ybl"
 ELURU_PINCODES = {"534001", "534002", "534003", "534004", "534005", "534006", "534007"}
 
 def is_eluru_location(city: str = "", pincode: str = "", address: str = "") -> bool:
@@ -67,9 +70,15 @@ def ensure_db():
         cols = [row[1] for row in cur.fetchall()]
         if cols and "customer_email" not in cols:
             cur.execute("ALTER TABLE orders ADD COLUMN customer_email TEXT")
-        # 2. Ensure latest brand settings & remove legacy upi_id
+        # 2. Ensure latest brand settings & migrate legacy upi_id -> advance_upi_id (9849052800-2@ybl)
         for k, v in init_db.default_settings().items():
-            cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
+            if k == "advance_upi_id":
+                cur.execute("SELECT value FROM settings WHERE key = 'advance_upi_id'")
+                existing_upi = cur.fetchone()
+                if not existing_upi or not (existing_upi[0] or "").strip() or "anand" in (existing_upi[0] or "").lower():
+                    cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
+            else:
+                cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
         cur.execute("DELETE FROM settings WHERE key = 'upi_id'")
         # 3. Migrate legacy owner account to slgecoplates / Slg@13072026 / SLG
         cur.execute("SELECT id, username, full_name FROM users WHERE role = 'owner' ORDER BY id ASC LIMIT 1")
@@ -108,44 +117,134 @@ def ensure_db():
 
 ensure_db()
 
-# ----------------- GMAIL NOTIFICATION SERVICE -----------------
+# ----------------- GMAIL / HTTPS EMAIL NOTIFICATION SERVICE -----------------
+def get_email_provider():
+    if os.environ.get("RESEND_API_KEY"):
+        return "resend"
+    if os.environ.get("BREVO_API_KEY"):
+        return "brevo"
+    if os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD"):
+        return "gmail_smtp"
+    return ""
+
 def is_smtp_configured():
-    return bool(os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD"))
+    return bool(get_email_provider())
+
+def _send_via_resend(to_email: str, subject: str, html_body: str, text_body: str = "") -> bool:
+    api_key = os.environ.get("RESEND_API_KEY", "").strip()
+    from_email = os.environ.get("RESEND_FROM_EMAIL", "SLG Eco Plates <onboarding@resend.dev>").strip()
+    payload = {
+        "from": from_email,
+        "to": [to_email],
+        "reply_to": COMPANY_EMAIL,
+        "subject": subject,
+        "html": html_body,
+        "text": text_body or subject
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "SLG-Eco-Plates/1.0"
+        },
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return 200 <= resp.status < 300
+
+def _send_via_brevo(to_email: str, subject: str, html_body: str, text_body: str = "") -> bool:
+    api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    sender_email = os.environ.get("BREVO_SENDER_EMAIL") or os.environ.get("SMTP_EMAIL") or COMPANY_EMAIL
+    payload = {
+        "sender": {"name": COMPANY_SHORT, "email": sender_email},
+        "to": [{"email": to_email}],
+        "replyTo": {"email": COMPANY_EMAIL, "name": COMPANY_SHORT},
+        "subject": subject,
+        "htmlContent": html_body,
+        "textContent": text_body or subject
+    }
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+        },
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return 200 <= resp.status < 300
 
 def _send_email_sync(to_email: str, subject: str, html_body: str, text_body: str = ""):
     to_email = (to_email or "").strip()
     if not to_email or "@" not in to_email:
         return False
+
+    # 1. HTTPS API providers first (works on Render Free tier even if SMTP ports are restricted)
+    if os.environ.get("BREVO_API_KEY"):
+        try:
+            if _send_via_brevo(to_email, subject, html_body, text_body):
+                print(f"[EMAIL SENT via Brevo] To: {to_email} | Subject: {subject}")
+                return True
+        except Exception as e:
+            print(f"[BREVO EMAIL ERROR] To: {to_email} | Error: {e}")
+
+    if os.environ.get("RESEND_API_KEY"):
+        try:
+            if _send_via_resend(to_email, subject, html_body, text_body):
+                print(f"[EMAIL SENT via Resend] To: {to_email} | Subject: {subject}")
+                return True
+        except Exception as e:
+            print(f"[RESEND EMAIL ERROR] To: {to_email} | Error: {e}")
+
+    # 2. Gmail SMTP (STARTTLS 587 with automatic SSL 465 fallback)
     smtp_user = os.environ.get("SMTP_EMAIL") or os.environ.get("SMTP_USER") or COMPANY_EMAIL
     smtp_pass = os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD") or ""
     smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
     smtp_port = int(os.environ.get("SMTP_PORT", "587"))
 
     if not smtp_pass:
-        print(f"[EMAIL SKIPPED - set SMTP_APP_PASSWORD env var] To: {to_email} | Subject: {subject}")
+        print(f"[EMAIL SKIPPED - set SMTP_APP_PASSWORD (or BREVO_API_KEY/RESEND_API_KEY) env var] To: {to_email} | Subject: {subject}")
         return False
 
+    msg = MIMEMultipart("alternative")
+    msg["From"] = f"{COMPANY_SHORT} <{smtp_user}>"
+    msg["To"] = to_email
+    msg["Subject"] = subject
+    msg["Reply-To"] = COMPANY_EMAIL
+    if text_body:
+        msg.attach(MIMEText(text_body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+    raw_msg = msg.as_string()
+
     try:
-        msg = MIMEMultipart("alternative")
-        msg["From"] = f"{COMPANY_SHORT} <{smtp_user}>"
-        msg["To"] = to_email
-        msg["Subject"] = subject
-        msg["Reply-To"] = COMPANY_EMAIL
-
-        if text_body:
-            msg.attach(MIMEText(text_body, "plain", "utf-8"))
-        msg.attach(MIMEText(html_body, "html", "utf-8"))
-
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(smtp_user, smtp_pass)
-            server.sendmail(smtp_user, [to_email], msg.as_string())
-        print(f"[EMAIL SENT] To: {to_email} | Subject: {subject}")
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, 465, timeout=15) as server:
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(smtp_user, [to_email], raw_msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(smtp_user, [to_email], raw_msg)
+        print(f"[EMAIL SENT via SMTP:{smtp_port}] To: {to_email} | Subject: {subject}")
         return True
-    except Exception as e:
-        print(f"[EMAIL ERROR] To: {to_email} | Subject: {subject} | Error: {e}")
+    except Exception as first_err:
+        print(f"[EMAIL SMTP:{smtp_port} ERROR] To: {to_email} | Error: {first_err}")
+        if smtp_port != 465:
+            try:
+                with smtplib.SMTP_SSL(smtp_host, 465, timeout=15) as server:
+                    server.login(smtp_user, smtp_pass)
+                    server.sendmail(smtp_user, [to_email], raw_msg)
+                print(f"[EMAIL SENT via SMTP_SSL:465 fallback] To: {to_email} | Subject: {subject}")
+                return True
+            except Exception as ssl_err:
+                print(f"[EMAIL SMTP_SSL:465 ERROR] To: {to_email} | Error: {ssl_err}")
         return False
 
 def send_email_async(to_email: str, subject: str, html_body: str, text_body: str = ""):
@@ -227,8 +326,12 @@ def send_new_order_email_to_company(order_dict: dict):
     notes = order_dict.get("delivery_notes", "") or "None"
     pay_mode = order_dict.get("payment_mode", "COD")
     pay_status = order_dict.get("payment_status", "")
+    upi_ref_id = (order_dict.get("upi_ref_id") or "").strip()
+    advance_upi = order_dict.get("advance_upi_id") or get_setting("advance_upi_id", ADVANCE_UPI_ID)
     is_eluru = pay_mode == "COD"
-    pay_note = "Cash on Delivery (Eluru Local Order)" if is_eluru else "Advance Payment Required — Outside Eluru (Confirm price & payment before dispatch)"
+    pay_note = "Cash on Delivery (Eluru Local Order)" if is_eluru else f"Advance Payment Required — Outside Eluru (UPI: {advance_upi})"
+
+    upi_row = f"<div><b>UPI UTR / Ref ID:</b> <span style='font-family:monospace;color:#1F6B3A;font-weight:700;'>{upi_ref_id}</span> (Please verify receipt)</div>" if upi_ref_id else ""
 
     body = f"""
     <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;">
@@ -237,15 +340,17 @@ def send_new_order_email_to_company(order_dict: dict):
       <div><b>Customer Mobile:</b> <a href="tel:{cust_mobile}" style="color:#1F6B3A;font-weight:700;">+91 {cust_mobile}</a></div>
       <div><b>Customer Email:</b> {cust_email}</div>
       <div><b>Payment Policy:</b> <span style="color:{'#1F6B3A' if is_eluru else '#B45309'};font-weight:700;">{pay_note}</span></div>
+      <div><b>Payment Status:</b> {pay_status}</div>
+      {upi_row}
       <div><b>Delivery Address:</b> {cust_addr}</div>
       <div><b>Notes:</b> {notes}</div>
     </div>
     <h3 style="margin:16px 0 4px;font-size:14px;color:#1F6B3A;">Ordered Items ({len(items)} • 50 pcs/pack)</h3>
     {_items_html_table(items)}
-    <p style="font-size:12px;color:#5C6B5E;">Please contact the customer to confirm pricing{' and collect advance payment prior to dispatch' if not is_eluru else ', packing & Eluru delivery timing'}.</p>
+    <p style="font-size:12px;color:#5C6B5E;">Please contact the customer to confirm pricing{' and verify advance UPI payment (' + advance_upi + ') prior to dispatch' if not is_eluru else ', packing & Eluru delivery timing'}.</p>
     """
     html = _build_email_wrapper(
-        f"🆕 New {'Eluru COD' if is_eluru else 'Outstation (Advance Payment)'} Order: {order_id}",
+        f"🆕 New {'Eluru COD' if is_eluru else 'Outstation (Advance UPI)'} Order: {order_id}",
         f"Placed by {cust_name} (+91 {cust_mobile}) on {order_dict.get('created_at', '')}",
         body
     )
@@ -256,10 +361,34 @@ def send_new_order_email_to_company(order_dict: dict):
         f"Email: {cust_email}\n"
         f"Address: {cust_addr}\n"
         f"Notes: {notes}\n"
-        f"Payment: {pay_note} ({pay_status})\n\n"
-        f"Items:\n{items_txt}\n"
+        f"Payment: {pay_note} ({pay_status})\n"
+        + (f"UPI UTR / Ref ID: {upi_ref_id}\n" if upi_ref_id else "")
+        + f"\nItems:\n{items_txt}\n"
     )
-    send_email_async(COMPANY_EMAIL, f"New {'COD' if is_eluru else 'Prepaid Req'} Order {order_id} | SLG ({SITE_DOMAIN})", html, text)
+    send_email_async(COMPANY_EMAIL, f"New {'COD' if is_eluru else 'Advance UPI'} Order {order_id} | SLG ({SITE_DOMAIN})", html, text)
+
+def send_advance_upi_submitted_email_to_company(order_dict: dict, upi_ref_id: str):
+    order_id = order_dict["id"]
+    cust_name = order_dict.get("customer_name", "")
+    cust_mobile = order_dict.get("customer_mobile", "")
+    advance_upi = get_setting("advance_upi_id", ADVANCE_UPI_ID)
+    body = f"""
+    <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;">
+      <div><b>Order ID:</b> <span style="color:#1F6B3A;font-family:monospace;font-size:14px;">{order_id}</span></div>
+      <div><b>Customer:</b> {cust_name} (<a href="tel:{cust_mobile}" style="color:#1F6B3A;font-weight:700;">+91 {cust_mobile}</a>)</div>
+      <div><b>Advance UPI ID:</b> <span style="font-family:monospace;font-weight:700;">{advance_upi}</span></div>
+      <div><b>Submitted UTR / Ref ID:</b> <span style="font-family:monospace;color:#1F6B3A;font-size:15px;font-weight:800;">{upi_ref_id}</span></div>
+      <div><b>Delivery Address:</b> {order_dict.get('customer_address', '')}</div>
+    </div>
+    <p style="font-size:12px;color:#5C6B5E;margin-top:12px;">Please verify this UTR reference in your PhonePe / YBL account for <b>{advance_upi}</b>, then click <b>Mark Payment Received</b> in your SLG Admin Hub.</p>
+    """
+    html = _build_email_wrapper(
+        f"💳 Advance UPI UTR Submitted: {order_id}",
+        f"{cust_name} submitted payment reference {upi_ref_id}",
+        body
+    )
+    text = f"ADVANCE UPI SUBMITTED for {order_id} by {cust_name} (+91 {cust_mobile}). UPI ID: {advance_upi}. UTR/Ref: {upi_ref_id}."
+    send_email_async(COMPANY_EMAIL, f"Advance UPI UTR {upi_ref_id} | Order {order_id} | SLG", html, text)
 
 def send_order_placed_email_to_customer(order_dict: dict):
     cust_email = (order_dict.get("customer_email") or "").strip()
@@ -269,24 +398,36 @@ def send_order_placed_email_to_customer(order_dict: dict):
     items = order_dict.get("items", [])
     cust_name = order_dict.get("customer_name", "Customer")
     pay_mode = order_dict.get("payment_mode", "COD")
+    upi_ref_id = (order_dict.get("upi_ref_id") or "").strip()
+    advance_upi = order_dict.get("advance_upi_id") or get_setting("advance_upi_id", ADVANCE_UPI_ID)
     is_eluru = pay_mode == "COD"
     pay_summary = (
         "Cash on Delivery (COD) — Available for Eluru"
         if is_eluru
-        else "Advance Payment Required (Outside Eluru — Please contact SLG team to confirm price & payment before dispatch)"
+        else f"Advance Payment Required (Outside Eluru) — Official SLG UPI: {advance_upi}"
     )
+    extra_upi = ""
+    if not is_eluru:
+        extra_upi = f"""
+        <div style="background:#FFFBEB;border:1px solid #FCD34D;border-radius:10px;padding:12px;font-size:12px;color:#78350F;margin:12px 0;">
+          <b>💳 Advance Payment UPI (Outside Eluru Orders):</b><br>
+          UPI ID: <span style="font-family:monospace;font-size:13px;font-weight:800;color:#1F6B3A;">{advance_upi}</span><br>
+          {f"Submitted UTR / Ref ID: <b>{upi_ref_id}</b> (Verification Pending)" if upi_ref_id else "Please contact our SLG team to confirm the final price first, then pay the advance to the UPI ID above."}
+        </div>
+        """
     body = f"""
     <p style="font-size:13px;line-height:1.6;">Namaste <b>{cust_name}</b>,</p>
     <p style="font-size:13px;line-height:1.6;">
       Thank you for placing your order with <b>SLG — Sri Lakshmi Ganapathi Eco Plates Manufacturers</b> (<a href="{SITE_URL}" style="color:#1F6B3A;font-weight:700;">{SITE_DOMAIN}</a>)!
-      {'Our team will contact you shortly with the best pricing and arrange Eluru doorstep delivery.' if is_eluru else 'Since your delivery address is outside Eluru, Cash on Delivery is not available. Please contact our SLG team on the numbers below to confirm pricing and complete advance payment so we can dispatch your order promptly.'}
+      {'Our team will contact you shortly with the best pricing and arrange Eluru doorstep delivery.' if is_eluru else 'Since your delivery address is outside Eluru, Cash on Delivery is not available. Please contact our SLG team on the numbers below to confirm pricing and complete advance payment via UPI so we can dispatch your order promptly.'}
     </p>
     <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;margin:12px 0;">
       <div><b>Order ID:</b> <span style="color:#1F6B3A;font-family:monospace;">{order_id}</span></div>
-      <div><b>Status:</b> {'Placed' if is_eluru else 'Order Request Placed (Awaiting Payment Confirmation)'}</div>
+      <div><b>Status:</b> {'Placed' if is_eluru else 'Order Request Placed (' + ('UTR Verification Pending' if upi_ref_id else 'Awaiting Payment Confirmation') + ')'}</div>
       <div><b>Payment Mode:</b> {pay_summary}</div>
       <div><b>Delivery Address:</b> {order_dict.get('customer_address','')}</div>
     </div>
+    {extra_upi}
     {_items_html_table(items)}
     <p style="font-size:12px;color:#5C6B5E;">You will receive email updates when your order is <b>Out for Delivery</b> and when it is <b>Delivered</b>.</p>
     """
@@ -295,8 +436,8 @@ def send_order_placed_email_to_customer(order_dict: dict):
         "Thank you for choosing 100% natural areca & leaf eco dinnerware!",
         body
     )
-    text = f"Namaste {cust_name}, your order {order_id} with SLG ({SITE_DOMAIN}) has been received. Payment: {pay_summary}. Contact SLG: {COMPANY_PHONES_STR}."
-    send_email_async(cust_email, f"Order {'Received' if is_eluru else 'Request (Payment Pending)'}: {order_id} | SLG Eco Plates", html, text)
+    text = f"Namaste {cust_name}, your order {order_id} with SLG ({SITE_DOMAIN}) has been received. Payment: {pay_summary}." + (f" UTR: {upi_ref_id}." if upi_ref_id else "") + f" Contact SLG: {COMPANY_PHONES_STR}."
+    send_email_async(cust_email, f"Order {'Received' if is_eluru else 'Request (Advance UPI)'}: {order_id} | SLG Eco Plates", html, text)
 
 def send_status_email_to_customer(order_dict: dict, new_status: str):
     cust_email = (order_dict.get("customer_email") or "").strip()
@@ -912,17 +1053,26 @@ def place_order():
                 "total": 0.0
             })
 
-        # Enforce COD ONLY for Eluru; all other cities/areas/states require advance payment via SLG team
+        # Enforce COD ONLY for Eluru; all other cities/areas/states require advance payment via SLG UPI
         delivery_city = (data.get("delivery_city") or "").strip()
         delivery_pincode = (data.get("delivery_pincode") or "").strip()
         is_eluru = is_eluru_location(delivery_city, delivery_pincode, cust_address)
+        advance_upi = get_setting("advance_upi_id", ADVANCE_UPI_ID) or ADVANCE_UPI_ID
+        raw_utr = (data.get("upi_ref_id") or "").strip()
+        upi_ref_id = None
 
         if is_eluru:
             payment_mode = "COD"
             payment_status = "Cash on Delivery (Eluru)"
         else:
             payment_mode = "Advance Payment"
-            payment_status = "Payment Pending - Contact SLG"
+            if raw_utr:
+                if len(raw_utr) < 8:
+                    return jsonify({"detail": "Please enter a valid UPI Transaction / UTR Reference ID (at least 8 characters), or leave blank to pay after contacting SLG."}), 400
+                upi_ref_id = raw_utr
+                payment_status = "Advance Paid - UTR Verification Pending"
+            else:
+                payment_status = "Payment Pending - Contact SLG"
 
         order_status = "Placed"
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -934,17 +1084,21 @@ def place_order():
             items_json, subtotal, bulk_discount, coupon_code, coupon_discount,
             referral_credit_used, delivery_fee, gst_amount, total_amount, payment_mode,
             payment_status, upi_ref_id, order_status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, 0, 0, 0, 0, ?, ?, NULL, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?)
         ''', (
             order_id, user_id, cust_name, cust_mobile, cust_email,
             cust_address, delivery_notes, json.dumps(order_items_data),
-            payment_mode, payment_status, order_status, now_str, now_str
+            payment_mode, payment_status, upi_ref_id, order_status, now_str, now_str
         ))
 
         items_summary_lines = [f"• {it['name']} ({it['size']}) × {it['qty']} pack(s) of {it['pack']} pcs" for it in order_items_data]
         items_text = "\n".join(items_summary_lines)
 
-        pay_label = "Cash on Delivery (Eluru)" if is_eluru else "Advance Payment Required (Outside Eluru - Confirm payment before dispatch)"
+        pay_label = (
+            "Cash on Delivery (Eluru)"
+            if is_eluru
+            else f"Advance Payment Required (Outside Eluru • UPI: {advance_upi})" + (f" | UTR: {upi_ref_id}" if upi_ref_id else "")
+        )
         notification_title = f"New {'COD' if is_eluru else 'Outstation'} Order: {order_id}"
         notification_msg = (
             f"🌿 NEW ORDER RECEIVED (SLG - {SITE_DOMAIN})!\n"
@@ -965,7 +1119,7 @@ def place_order():
         ''', (
             notification_title,
             notification_msg,
-            json.dumps({"order_id": order_id, "mobile": cust_mobile, "email": cust_email, "is_eluru": is_eluru}),
+            json.dumps({"order_id": order_id, "mobile": cust_mobile, "email": cust_email, "is_eluru": is_eluru, "upi_ref_id": upi_ref_id}),
             now_str
         ))
 
@@ -982,6 +1136,8 @@ def place_order():
             "items": order_items_data,
             "payment_mode": payment_mode,
             "payment_status": payment_status,
+            "upi_ref_id": upi_ref_id,
+            "advance_upi_id": advance_upi,
             "created_at": now_str
         }
         send_new_order_email_to_company(order_dict)
@@ -992,7 +1148,7 @@ def place_order():
         cust_wa_msg = (
             f"Thank you for ordering with SLG ({SITE_DOMAIN})! Your Eluru order {order_id} has been placed (Cash on Delivery). Our team will contact you shortly for best price confirmation."
             if is_eluru
-            else f"Thank you for submitting order request {order_id} with SLG ({SITE_DOMAIN})! Since delivery is outside Eluru, please contact our SLG team ({COMPANY_PHONES_STR}) for price & advance payment confirmation before dispatch."
+            else f"Thank you for submitting order request {order_id} with SLG ({SITE_DOMAIN})! Since delivery is outside Eluru, please contact our SLG team ({COMPANY_PHONES_STR}) for price & advance payment via UPI {advance_upi}."
         )
         cust_wa_link = f"https://api.whatsapp.com/send?phone=91{cust_mobile}&text={urllib.parse.quote(cust_wa_msg)}"
 
@@ -1003,6 +1159,8 @@ def place_order():
             "is_eluru": is_eluru,
             "payment_mode": payment_mode,
             "payment_status": payment_status,
+            "upi_ref_id": upi_ref_id,
+            "advance_upi_id": advance_upi,
             "order_status": order_status,
             "customer_email": cust_email,
             "owner_whatsapp_url": primary_wa_link,
@@ -1010,7 +1168,11 @@ def place_order():
             "message": (
                 "Eluru order placed (Cash on Delivery)! SLG team will contact you shortly for price details."
                 if is_eluru
-                else "Order request received! Outside Eluru orders require advance payment after contacting SLG team for pricing."
+                else (
+                    f"Order request placed with UTR {upi_ref_id}! SLG team will verify payment on {advance_upi} & dispatch."
+                    if upi_ref_id
+                    else f"Order request received! Outside Eluru orders require advance payment via UPI {advance_upi} after confirming price with SLG."
+                )
             )
         })
 
@@ -1071,7 +1233,76 @@ def cancel_order(order_id):
 
 @app.route("/api/orders/<order_id>/submit-upi", methods=["POST"])
 def submit_upi_reference(order_id):
-    return jsonify({"detail": "Online payments are disabled. All orders are Cash on Delivery (COD) only."}), 400
+    data = request.get_json(force=True) or {}
+    upi_ref_id = (data.get("upi_ref_id") or "").strip()
+    if len(upi_ref_id) < 8:
+        return jsonify({"detail": "Please enter a valid UPI Transaction / UTR Reference ID (at least 8 characters)."}), 400
+
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM orders WHERE id = ?", (order_id,))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"detail": "Order not found"}), 404
+        order = dict(row)
+        if order.get("payment_mode") == "COD":
+            return jsonify({"detail": "Eluru orders are Cash on Delivery (COD) only. No advance UPI payment is required."}), 400
+
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        new_payment_status = "Advance Paid - UTR Verification Pending"
+        cur.execute(
+            "UPDATE orders SET upi_ref_id = ?, payment_status = ?, updated_at = ? WHERE id = ?",
+            (upi_ref_id, new_payment_status, now_str, order_id)
+        )
+        advance_upi = get_setting("advance_upi_id", ADVANCE_UPI_ID) or ADVANCE_UPI_ID
+        cur.execute('''
+        INSERT INTO notifications (type, title, message, target, target_id, data_json, created_at)
+        VALUES ('upi_submitted', ?, ?, 'owner', '1', ?, ?)
+        ''', (
+            f"Advance UPI UTR: {order_id}",
+            f"Customer {order.get('customer_name')} ({order.get('customer_mobile')}) submitted UTR '{upi_ref_id}' for outside-Eluru order {order_id} (UPI: {advance_upi}). Please verify and mark payment received.",
+            json.dumps({"order_id": order_id, "upi_ref_id": upi_ref_id, "advance_upi_id": advance_upi}),
+            now_str
+        ))
+        conn.commit()
+
+        send_advance_upi_submitted_email_to_company(order, upi_ref_id)
+
+        return jsonify({
+            "success": True,
+            "order_id": order_id,
+            "upi_ref_id": upi_ref_id,
+            "payment_status": new_payment_status,
+            "advance_upi_id": advance_upi,
+            "message": f"UTR {upi_ref_id} submitted! Our SLG team has been notified to verify payment on {advance_upi}."
+        })
+
+@app.route("/api/upi/qr", methods=["GET"])
+def generate_upi_qr():
+    advance_upi = get_setting("advance_upi_id", ADVANCE_UPI_ID) or ADVANCE_UPI_ID
+    order_id = (request.args.get("order_id") or "SLG-ADVANCE").strip()
+    amount_raw = (request.args.get("amount") or "").strip()
+    params = {
+        "pa": advance_upi,
+        "pn": "SLG Eco Plates",
+        "cu": "INR",
+        "tn": f"SLG Order {order_id}"
+    }
+    try:
+        amt = float(amount_raw) if amount_raw else 0
+        if amt > 0:
+            params["am"] = f"{amt:.2f}"
+    except ValueError:
+        pass
+    upi_uri = "upi://pay?" + urllib.parse.urlencode(params)
+    qr = qrcode.QRCode(version=1, box_size=8, border=2)
+    qr.add_data(upi_uri)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="#1F6B3A", back_color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return send_file(buf, mimetype="image/png", download_name=f"slg-upi-{order_id}.png")
 
 # ----------------- OWNER DASHBOARD API -----------------
 
@@ -1106,7 +1337,7 @@ def get_owner_overview():
         cur.execute("SELECT COALESCE(SUM(total_amount), 0) as total FROM orders WHERE payment_mode = 'COD' AND order_status IN ('Placed', 'Confirmed', 'Packed', 'Out for Delivery')")
         cod_to_collect = round(cur.fetchone()["total"], 2)
 
-        cur.execute("SELECT COUNT(*) as count FROM orders WHERE payment_mode = 'UPI' AND payment_status = 'Verification Pending'")
+        cur.execute("SELECT COUNT(*) as count FROM orders WHERE payment_mode != 'COD' AND payment_status = 'Advance Paid - UTR Verification Pending'")
         upi_pending_count = cur.fetchone()["count"]
 
         cur.execute("SELECT COUNT(*) as count FROM notifications WHERE target = 'owner' AND is_read = 0")
@@ -1251,7 +1482,10 @@ def update_order_status(order_id):
         cur.execute("UPDATE orders SET order_status = ?, updated_at = ? WHERE id = ?", (new_status, now_str, order_id))
 
         if new_status == "Delivered":
-            cur.execute("UPDATE orders SET payment_status = 'Delivered (COD)' WHERE id = ?", (order_id,))
+            if order["payment_mode"] == "COD":
+                cur.execute("UPDATE orders SET payment_status = 'Delivered (COD)' WHERE id = ?", (order_id,))
+            else:
+                cur.execute("UPDATE orders SET payment_status = 'Delivered (Advance Paid)' WHERE id = ?", (order_id,))
 
         # CUSTOMER STATUS NOTIFICATION:
         if order["user_id"]:
@@ -1389,7 +1623,7 @@ def export_orders_csv():
             writer.writerow([
                 r["id"], r["created_at"], r["customer_name"], r["customer_mobile"], cust_email or "",
                 r["customer_address"], r["delivery_notes"] or "", items_str,
-                "Cash on Delivery", r["payment_status"], r["order_status"]
+                r["payment_mode"] or "COD", r["payment_status"], r["order_status"]
             ])
 
         output.seek(0)
@@ -1598,15 +1832,17 @@ def get_public_settings():
             "third_phone": THIRD_PHONE,
             "owner_mobile": PRIMARY_PHONE,
             "company_email": COMPANY_EMAIL,
+            "advance_upi_id": s.get("advance_upi_id", ADVANCE_UPI_ID) or ADVANCE_UPI_ID,
             "site_url": SITE_URL,
             "site_domain": SITE_DOMAIN,
             "delivery_coverage": "All India Delivery",
             "cod_city": "Eluru",
             "pack_size_default": 50,
             "opening_hours": s.get("opening_hours", "7:30 AM - 9:00 PM (Monday - Sunday)"),
-            "payment_policy": "COD for Eluru only; Advance payment required for other cities/states after contacting SLG.",
+            "payment_policy": f"COD for Eluru only; Advance payment via UPI ({s.get('advance_upi_id', ADVANCE_UPI_ID) or ADVANCE_UPI_ID}) required for other cities/states after contacting SLG.",
             "prices_hidden": True,
-            "email_configured": is_smtp_configured()
+            "email_configured": is_smtp_configured(),
+            "email_provider": get_email_provider()
         }
     })
 
@@ -1620,7 +1856,11 @@ def update_settings():
     with get_db() as conn:
         cur = conn.cursor()
         for k, v in settings_dict.items():
-            cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, str(v)))
+            val = str(v).strip()
+            if k == "advance_upi_id":
+                if not val or "@" not in val:
+                    return jsonify({"detail": "Please enter a valid UPI ID (e.g. 9849052800-2@ybl)."}), 400
+            cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, val))
         conn.commit()
     return jsonify({"success": True, "message": "Settings updated successfully"})
 
@@ -1658,19 +1898,20 @@ def test_email_setup():
     if not is_smtp_configured():
         return jsonify({
             "success": False,
-            "message": "SMTP_APP_PASSWORD is not configured yet. Add SMTP_EMAIL=Slgmanufacturers@gmail.com and SMTP_APP_PASSWORD=<16-char-Google-App-Password> in your Render Environment Variables."
+            "message": "Email sending is not configured yet on the server. Add SMTP_EMAIL=Slgmanufacturers@gmail.com and SMTP_APP_PASSWORD=<16-char Google App Password> (or BREVO_API_KEY / RESEND_API_KEY for HTTPS sending) in your Render Environment Variables."
         }), 400
     data = request.get_json(force=True) or {}
     to_email = (data.get("email") or COMPANY_EMAIL).strip()
+    provider = get_email_provider()
     html = _build_email_wrapper(
         "✅ Gmail Alerts Active!",
         "This is a test notification from Sri Lakshmi Ganapathi - Eco Plates Manufacturers.",
-        "<p style='font-size:13px;'>Your Gmail SMTP integration is working properly. New orders will arrive at <b>Slgmanufacturers@gmail.com</b>, and customers will automatically receive emails when orders are <b>Out for Delivery</b> and <b>Delivered</b>.</p>"
+        f"<p style='font-size:13px;'>Your email integration (<b>{provider}</b>) is working properly. New orders and advance UPI UTR submissions will arrive at <b>Slgmanufacturers@gmail.com</b>, and customers will automatically receive emails when orders are <b>Out for Delivery</b> and <b>Delivered</b>.</p>"
     )
     ok = _send_email_sync(to_email, "Test Email | Sri Lakshmi Ganapathi Eco Plates", html, "Your Gmail alerts are active!")
     if ok:
-        return jsonify({"success": True, "message": f"Test email sent successfully to {to_email}!"})
-    return jsonify({"success": False, "message": "Failed to send test email. Please check SMTP_EMAIL and SMTP_APP_PASSWORD."}), 500
+        return jsonify({"success": True, "message": f"Test email sent successfully to {to_email} via {provider}!"})
+    return jsonify({"success": False, "message": f"Failed to send test email via {provider}. On Render Free tier, outbound SMTP ports may be blocked — consider setting BREVO_API_KEY or RESEND_API_KEY instead."}), 500
 
 # ----------------- AI SUPPORT CHATBOT & PUBLIC TRACKING -----------------
 
@@ -1729,10 +1970,11 @@ def support_chat():
                 if len(o["items"]) > 3:
                     items_desc += f" +{len(o['items'])-3} more"
 
+                pay_display = "Cash on Delivery (COD)" if o.get("payment_mode") == "COD" else f"Advance Payment ({o.get('payment_status')})"
                 if language == 'te':
-                    reply = f"నమస్తే! మీ ఆర్డర్ #{o['id']} ప్రస్తుతం '{o['order_status']}' స్థితిలో ఉంది.\n\n📦 వస్తువులు: {items_desc}\n💵 చెల్లింపు: క్యాష్ ఆన్ డెలివరీ (COD)\n📍 డెలివరీ: {o['customer_address']}\n\nడెలివరీ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ వస్తుంది!"
+                    reply = f"నమస్తే! మీ ఆర్డర్ #{o['id']} ప్రస్తుతం '{o['order_status']}' స్థితిలో ఉంది.\n\n📦 వస్తువులు: {items_desc}\n💵 చెల్లింపు: {pay_display}\n📍 డెలివరీ: {o['customer_address']}\n\nడెలివరీ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ వస్తుంది!"
                 else:
-                    reply = f"Hello! Your order #{o['id']} is currently '{o['order_status']}'.\n\n📦 Items: {items_desc}\n💵 Payment: Cash on Delivery (COD)\n📍 Delivery Location: {o['customer_address']}\n\nYou will also receive Gmail updates when your order is Out for Delivery and Delivered!"
+                    reply = f"Hello! Your order #{o['id']} is currently '{o['order_status']}'.\n\n📦 Items: {items_desc}\n💵 Payment: {pay_display}\n📍 Delivery Location: {o['customer_address']}\n\nYou will also receive Gmail updates when your order is Out for Delivery and Delivered!"
             else:
                 if user:
                     if language == 'te':
@@ -1773,18 +2015,20 @@ def support_chat():
 
     # Check delivery intent
     elif any(k in msg_lower for k in ["delivery", "charge", "india", "eluru", "timing", "ship", "డెలివరీ", "చార్జీలు"]):
+        adv_upi = get_setting("advance_upi_id", ADVANCE_UPI_ID) or ADVANCE_UPI_ID
         if language == 'te':
-            reply = "🚚 ఆల్-ఇండియా డెలివరీ (slgeco.com):\n• ఏలూరు (Eluru): క్యాష్ ఆన్ డెలివరీ (COD) అందుబాటులో ఉంది.\n• ఇతర నగరాలు / రాష్ట్రాలు: నకిలీ ఆర్డర్లను నివారించడానికి, ముందుగా SLG టీమ్‌ను సంప్రదించి ధర & అడ్వాన్స్ పేమెంట్ చేసిన తర్వాతే ఆర్డర్ డిస్పాచ్ చేయబడుతుంది.\n• ఆర్డర్ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ పంపబడుతుంది."
+            reply = f"🚚 ఆల్-ఇండియా డెలివరీ (slgeco.com):\n• ఏలూరు (Eluru): క్యాష్ ఆన్ డెలివరీ (COD) అందుబాటులో ఉంది.\n• ఇతర నగరాలు / రాష్ట్రాలు: ముందుగా SLG టీమ్‌ను సంప్రదించి ధర నిర్ధారించిన తర్వాత మా UPI ({adv_upi}) ద్వారా అడ్వాన్స్ పేమెంట్ చేసిన తర్వాతే ఆర్డర్ డిస్పాచ్ చేయబడుతుంది.\n• ఆర్డర్ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ పంపబడుతుంది."
         else:
-            reply = "🚚 Pan-India Doorstep Delivery (slgeco.com):\n• Eluru: Cash on Delivery (COD) is available!\n• Other Cities / Areas / States: Please submit your order request and contact our SLG team for pricing & advance payment confirmation before dispatch.\n• Automatic Gmail updates when your order is Out for Delivery and Delivered."
+            reply = f"🚚 Pan-India Doorstep Delivery (slgeco.com):\n• Eluru: Cash on Delivery (COD) is available!\n• Other Cities / Areas / States: Submit your order request, confirm price with SLG team, and pay advance via UPI ({adv_upi}) before dispatch.\n• Automatic Gmail updates when your order is Out for Delivery and Delivered."
         quick_replies = ["Track my order", "Payment options", "Contact Us"]
 
-    # Check payment intent (COD ONLY for Eluru; Advance Payment for other cities/states)
+    # Check payment intent (COD ONLY for Eluru; Advance Payment via UPI 9849052800-2@ybl for other cities/states)
     elif any(k in msg_lower for k in ["payment", "upi", "cod", "cash", "gpay", "phonepe", "paytm", "online", "పేమెంట్", "యూపీఐ"]):
+        adv_upi = get_setting("advance_upi_id", ADVANCE_UPI_ID) or ADVANCE_UPI_ID
         if language == 'te':
-            reply = "💵 చెల్లింపు విధానం:\n• ఏలూరు (Eluru) ఆర్డర్లకు మాత్రమే క్యాష్ ఆన్ డెలివరీ (COD) అందుబాటులో ఉంది.\n• ఇతర నగరాలు / పట్టణాలు / రాష్ట్రాల వారికి ముందుగా SLG టీమ్‌ను సంప్రదించి ధర & అడ్వాన్స్ పేమెంట్ పూర్తి చేసిన తర్వాతే ఆర్డర్ పంపబడుతుంది.\n📞 సంప్రదించండి: 9849052800, 8309729149, 9642677869"
+            reply = f"💵 చెల్లింపు విధానం:\n• ఏలూరు (Eluru) ఆర్డర్లకు మాత్రమే క్యాష్ ఆన్ డెలివరీ (COD) అందుబాటులో ఉంది.\n• ఇతర నగరాలు / పట్టణాలు / రాష్ట్రాల వారికి ముందుగా SLG టీమ్‌ను సంప్రదించి ధర నిర్ధారించిన తర్వాత మా అధికారిక UPI ID ({adv_upi}) కు అడ్వాన్స్ పేమెంట్ చేయండి.\n📞 సంప్రదించండి: 9849052800, 8309729149, 9642677869"
         else:
-            reply = "💵 Payment Policy (SLG — slgeco.com):\n• Cash on Delivery (COD): Available ONLY for Eluru.\n• Other Cities / Areas / States: Please submit your order request and contact our SLG team directly for pricing & advance payment confirmation before dispatch.\n\n📞 Contact SLG: 9849052800 (1st), 8309729149 (2nd), 9642677869 (3rd)"
+            reply = f"💵 Payment Policy (SLG — slgeco.com):\n• Cash on Delivery (COD): Available ONLY for Eluru.\n• Other Cities / Areas / States: Contact our SLG team for pricing first, then pay advance via our official UPI ID: {adv_upi} and submit your UTR reference.\n\n📞 Contact SLG: 9849052800 (1st), 8309729149 (2nd), 9642677869 (3rd)"
         quick_replies = ["Browse All 54 Items", "All-India Delivery", "Contact Us"]
 
     # Check contact us escalation
