@@ -2,6 +2,10 @@ import os
 import sqlite3
 import json
 import time
+import threading
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timedelta
 import io
 import csv
@@ -10,24 +14,274 @@ import urllib.parse
 from flask import Flask, request, jsonify, send_from_directory, send_file, Response
 import jwt
 from werkzeug.security import generate_password_hash, check_password_hash
-import qrcode
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "slg_store.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-# Auto-initialize database schema and catalog if not present
+# Company Constants (Updated Brand: ECO PLATES, 3 Priority Phones, Company Gmail)
+COMPANY_NAME = "SRI LAKSHMI GANAPATHI - ECO PLATES MANUFACTURERS"
+COMPANY_SHORT = "Sri Lakshmi Ganapathi - Eco Plates"
+COMPANY_TAGLINE = "Sustainable. Natural. Pure."
+COMPANY_ADDRESS = "8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Eluru District, Andhra Pradesh 534001"
+PRIMARY_PHONE = "9849052800"
+SECONDARY_PHONE = "8309729149"
+THIRD_PHONE = "9642677869"
+COMPANY_PHONES_STR = "9849052800, 8309729149, 9642677869"
+COMPANY_EMAIL = "Slgmanufacturers@gmail.com"
+
+# Auto-initialize & auto-migrate database schema, settings, and 54-item catalog
 def ensure_db():
-    if not os.path.exists(DB_PATH) or os.path.getsize(DB_PATH) == 0:
-        try:
-            import init_db
+    try:
+        import init_db
+        if not os.path.exists(DB_PATH) or os.path.getsize(DB_PATH) == 0:
             init_db.init_database()
-        except Exception as e:
-            print("Auto init DB notice:", e)
+            return
+        conn = sqlite3.connect(DB_PATH)
+        cur = conn.cursor()
+        # 1. Ensure customer_email column exists on orders table
+        cur.execute("PRAGMA table_info(orders)")
+        cols = [row[1] for row in cur.fetchall()]
+        if cols and "customer_email" not in cols:
+            cur.execute("ALTER TABLE orders ADD COLUMN customer_email TEXT")
+        # 2. Ensure latest brand settings (Eco, 3 priority numbers, Gmail, Pan-India)
+        for k, v in init_db.default_settings().items():
+            cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
+        # 3. Sync 54-item catalog if old 14-item catalog is present
+        cur.execute("SELECT COUNT(*) FROM products")
+        prod_count = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM products WHERE category = 'leaf_plates'")
+        leaf_count = cur.fetchone()[0]
+        if prod_count < 50 or leaf_count < 13:
+            cur.execute("DELETE FROM products")
+            cur.executemany('''
+            INSERT INTO products (name, name_te, category, description, description_te, size, pack_size, price, price_per_piece, in_stock, image_url, badge, rating, reviews_count, is_bestseller)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', init_db.CATALOG_PRODUCTS)
+        else:
+            # Ensure prices remain removed (0.0) in catalog
+            cur.execute("UPDATE products SET price = 0.0, price_per_piece = 0.0")
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print("Auto init/migrate DB notice:", e)
 
 ensure_db()
 
-JWT_SECRET = "slg_areca_eluru_super_secret_jwt_key_2026"
+# ----------------- GMAIL NOTIFICATION SERVICE -----------------
+def is_smtp_configured():
+    return bool(os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD"))
+
+def _send_email_sync(to_email: str, subject: str, html_body: str, text_body: str = ""):
+    to_email = (to_email or "").strip()
+    if not to_email or "@" not in to_email:
+        return False
+    smtp_user = os.environ.get("SMTP_EMAIL") or os.environ.get("SMTP_USER") or COMPANY_EMAIL
+    smtp_pass = os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD") or ""
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+
+    if not smtp_pass:
+        print(f"[EMAIL SKIPPED - set SMTP_APP_PASSWORD env var] To: {to_email} | Subject: {subject}")
+        return False
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = f"{COMPANY_SHORT} <{smtp_user}>"
+        msg["To"] = to_email
+        msg["Subject"] = subject
+        msg["Reply-To"] = COMPANY_EMAIL
+
+        if text_body:
+            msg.attach(MIMEText(text_body, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(smtp_user, smtp_pass)
+            server.sendmail(smtp_user, [to_email], msg.as_string())
+        print(f"[EMAIL SENT] To: {to_email} | Subject: {subject}")
+        return True
+    except Exception as e:
+        print(f"[EMAIL ERROR] To: {to_email} | Subject: {subject} | Error: {e}")
+        return False
+
+def send_email_async(to_email: str, subject: str, html_body: str, text_body: str = ""):
+    if not to_email or "@" not in str(to_email):
+        return
+    t = threading.Thread(target=_send_email_sync, args=(to_email, subject, html_body, text_body), daemon=True)
+    t.start()
+
+def _build_email_wrapper(title: str, subtitle: str, body_html: str) -> str:
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <body style="margin:0;padding:0;background:#FAF8F2;font-family:'Segoe UI',Arial,sans-serif;color:#1A2E1F;">
+      <table width="100%" cellpadding="0" cellspacing="0" style="padding:20px 10px;">
+        <tr>
+          <td align="center">
+            <table width="100%" style="max-width:600px;background:#FFFFFF;border:1px solid #E5DFD3;border-radius:16px;overflow:hidden;">
+              <tr>
+                <td style="background:#1F6B3A;color:#FFFFFF;padding:22px 24px;text-align:center;">
+                  <div style="font-size:20px;font-weight:800;letter-spacing:0.5px;">🌿 SRI LAKSHMI GANAPATHI</div>
+                  <div style="font-size:11px;font-weight:700;color:#CFE7B4;letter-spacing:2px;margin-top:3px;">ECO PLATES MANUFACTURERS</div>
+                  <div style="font-size:11px;color:#EBF5E9;margin-top:4px;">{COMPANY_TAGLINE} • All-India Delivery</div>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:24px;">
+                  <h2 style="margin:0 0 6px;color:#1F6B3A;font-size:19px;">{title}</h2>
+                  <p style="margin:0 0 18px;color:#5C6B5E;font-size:13px;">{subtitle}</p>
+                  {body_html}
+                  <div style="margin-top:24px;padding:14px 16px;background:#EBF5E9;border:1px solid #CFE7B4;border-radius:10px;font-size:12px;color:#1A2E1F;">
+                    <div style="font-weight:700;color:#1F6B3A;margin-bottom:6px;">📞 Contact Us (Our Priority Numbers):</div>
+                    <div>1st Priority: <b>+91 {PRIMARY_PHONE}</b> (Always Available)</div>
+                    <div>2nd Priority: <b>+91 {SECONDARY_PHONE}</b></div>
+                    <div>3rd Priority: <b>+91 {THIRD_PHONE}</b></div>
+                    <div style="margin-top:6px;">📧 Email: <a href="mailto:{COMPANY_EMAIL}" style="color:#1F6B3A;font-weight:700;">{COMPANY_EMAIL}</a></div>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td style="background:#F3EFE4;padding:14px 20px;text-align:center;font-size:11px;color:#5C6B5E;">
+                  {COMPANY_ADDRESS}<br>
+                  Delivering Eco-Friendly Areca & Natural Leaf Plates Across All of India
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+    """
+
+def _items_html_table(items: list) -> str:
+    rows = ""
+    for it in items:
+        rows += f"""
+        <tr>
+          <td style="padding:8px 10px;border-bottom:1px solid #EFEAE0;font-size:13px;"><b>{it.get('name','')}</b><br><span style="color:#6B7280;font-size:11px;">{it.get('size','')}</span></td>
+          <td style="padding:8px 10px;border-bottom:1px solid #EFEAE0;text-align:center;font-size:13px;font-weight:700;">{it.get('qty',1)} pack(s)</td>
+        </tr>
+        """
+    return f"""
+    <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E5DFD3;border-radius:10px;overflow:hidden;margin:14px 0;">
+      <tr style="background:#FAF8F2;">
+        <th align="left" style="padding:8px 10px;font-size:11px;color:#5C6B5E;text-transform:uppercase;">Item & Size</th>
+        <th align="center" style="padding:8px 10px;font-size:11px;color:#5C6B5E;text-transform:uppercase;">Quantity</th>
+      </tr>
+      {rows}
+    </table>
+    """
+
+def send_new_order_email_to_company(order_dict: dict):
+    order_id = order_dict["id"]
+    items = order_dict.get("items", [])
+    cust_name = order_dict.get("customer_name", "")
+    cust_mobile = order_dict.get("customer_mobile", "")
+    cust_email = order_dict.get("customer_email", "") or "Not provided"
+    cust_addr = order_dict.get("customer_address", "")
+    notes = order_dict.get("delivery_notes", "") or "None"
+
+    body = f"""
+    <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;">
+      <div><b>Order ID:</b> <span style="color:#1F6B3A;font-family:monospace;font-size:14px;">{order_id}</span></div>
+      <div><b>Customer Name:</b> {cust_name}</div>
+      <div><b>Customer Mobile:</b> <a href="tel:{cust_mobile}" style="color:#1F6B3A;font-weight:700;">+91 {cust_mobile}</a></div>
+      <div><b>Customer Email:</b> {cust_email}</div>
+      <div><b>Payment Mode:</b> Cash on Delivery (Price to be finalized directly with customer)</div>
+      <div><b>Delivery Address:</b> {cust_addr}</div>
+      <div><b>Notes:</b> {notes}</div>
+    </div>
+    <h3 style="margin:16px 0 4px;font-size:14px;color:#1F6B3A;">Ordered Items ({len(items)})</h3>
+    {_items_html_table(items)}
+    <p style="font-size:12px;color:#5C6B5E;">Please contact the customer to confirm pricing, packing & All-India dispatch timeline.</p>
+    """
+    html = _build_email_wrapper(
+        f"🆕 New Order Received: {order_id}",
+        f"Placed by {cust_name} (+91 {cust_mobile}) on {order_dict.get('created_at', '')}",
+        body
+    )
+    items_txt = "\n".join([f"- {it.get('name')} ({it.get('size')}) x {it.get('qty')} pack(s)" for it in items])
+    text = (
+        f"NEW ORDER RECEIVED: {order_id}\n"
+        f"Customer: {cust_name} (+91 {cust_mobile})\n"
+        f"Email: {cust_email}\n"
+        f"Address: {cust_addr}\n"
+        f"Notes: {notes}\n"
+        f"Payment: Cash on Delivery (Price on Request)\n\n"
+        f"Items:\n{items_txt}\n"
+    )
+    send_email_async(COMPANY_EMAIL, f"New Order {order_id} from {cust_name} | SLG Eco Plates", html, text)
+
+def send_order_placed_email_to_customer(order_dict: dict):
+    cust_email = (order_dict.get("customer_email") or "").strip()
+    if not cust_email or "@" not in cust_email:
+        return
+    order_id = order_dict["id"]
+    items = order_dict.get("items", [])
+    cust_name = order_dict.get("customer_name", "Customer")
+    body = f"""
+    <p style="font-size:13px;line-height:1.6;">Namaste <b>{cust_name}</b>,</p>
+    <p style="font-size:13px;line-height:1.6;">
+      Thank you for placing your order with <b>{COMPANY_SHORT}</b>! We have received your request and our team will contact you shortly to confirm the best price based on your requirements and arrange dispatch.
+    </p>
+    <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;margin:12px 0;">
+      <div><b>Order ID:</b> <span style="color:#1F6B3A;font-family:monospace;">{order_id}</span></div>
+      <div><b>Status:</b> Placed</div>
+      <div><b>Payment Mode:</b> Cash on Delivery (COD)</div>
+      <div><b>Delivery Address:</b> {order_dict.get('customer_address','')}</div>
+    </div>
+    {_items_html_table(items)}
+    <p style="font-size:12px;color:#5C6B5E;">You will receive another email as soon as your order is <b>Out for Delivery</b> and when it is <b>Delivered</b>.</p>
+    """
+    html = _build_email_wrapper(
+        f"✅ Order Received: {order_id}",
+        "Thank you for choosing 100% natural areca & leaf eco dinnerware!",
+        body
+    )
+    text = f"Namaste {cust_name}, your order {order_id} with Sri Lakshmi Ganapathi - Eco Plates Manufacturers has been placed (Cash on Delivery). Our team will contact you on price details shortly. Contact: {COMPANY_PHONES_STR}."
+    send_email_async(cust_email, f"Order Confirmed: {order_id} | Sri Lakshmi Ganapathi Eco Plates", html, text)
+
+def send_status_email_to_customer(order_dict: dict, new_status: str):
+    cust_email = (order_dict.get("customer_email") or "").strip()
+    if not cust_email or "@" not in cust_email:
+        return
+    if new_status not in ("Out for Delivery", "Delivered"):
+        return
+    order_id = order_dict["id"]
+    cust_name = order_dict.get("customer_name", "Customer")
+    items = order_dict.get("items", [])
+
+    if new_status == "Out for Delivery":
+        title = f"🚚 Order {order_id} is Out for Delivery!"
+        subtitle = "Your eco-friendly plates are on the way to your doorstep."
+        msg = "Exciting news! Your order has been dispatched and is now <b>Out for Delivery</b>. Please keep your phone reachable for a smooth delivery. Payment mode: <b>Cash on Delivery (COD)</b>."
+        subject = f"Out for Delivery: Order {order_id} | Sri Lakshmi Ganapathi Eco Plates"
+    else:
+        title = f"🎉 Order {order_id} Delivered Successfully!"
+        subtitle = "Thank you for dining sustainably with us!"
+        msg = "Your order has been <b>Delivered</b>! Thank you for choosing 100% natural, biodegradable plates from Sri Lakshmi Ganapathi - Eco Plates Manufacturers. We look forward to serving you again!"
+        subject = f"Delivered: Order {order_id} | Sri Lakshmi Ganapathi Eco Plates"
+
+    body = f"""
+    <p style="font-size:13px;line-height:1.6;">Namaste <b>{cust_name}</b>,</p>
+    <p style="font-size:13px;line-height:1.6;">{msg}</p>
+    <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;margin:12px 0;">
+      <div><b>Order ID:</b> <span style="color:#1F6B3A;font-family:monospace;">{order_id}</span></div>
+      <div><b>Current Status:</b> <span style="color:#1F6B3A;font-weight:700;">{new_status}</span></div>
+      <div><b>Delivery Address:</b> {order_dict.get('customer_address','')}</div>
+    </div>
+    {_items_html_table(items)}
+    """
+    html = _build_email_wrapper(title, subtitle, body)
+    text = f"Namaste {cust_name}, your Sri Lakshmi Ganapathi Eco Plates order {order_id} status is now: {new_status}. Delivery Address: {order_dict.get('customer_address','')}. Contact us: {COMPANY_PHONES_STR}."
+    send_email_async(cust_email, subject, html, text)
+
+JWT_SECRET = os.environ.get("JWT_SECRET", "slg_eco_eluru_super_secret_jwt_key_2026")
 JWT_ALGORITHM = "HS256"
 
 app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="/static")
@@ -574,120 +828,72 @@ def place_order():
         return jsonify({"detail": "Cart is empty"}), 400
 
     user = get_current_user()
-    settings = get_all_settings()
-    min_order_amt = float(settings.get("min_order_amount", "100"))
-    free_deliv_threshold = float(settings.get("free_delivery_threshold", "500"))
-    standard_deliv_fee = float(settings.get("delivery_fee", "40"))
-    bulk_pct = float(settings.get("bulk_discount_pct", "5"))
-    bulk_threshold = float(settings.get("bulk_discount_threshold", "2000"))
-    gst_enabled = settings.get("gst_enabled", "0") == "1"
-    gst_rate = float(settings.get("gst_rate", "5"))
+    cust_name = (data.get("customer_name") or "").strip()
+    cust_mobile = (data.get("customer_mobile") or "").strip()
+    cust_email = (data.get("customer_email") or (user.get("email") if user else "") or "").strip()
+    cust_address = (data.get("customer_address") or "").strip()
+    delivery_notes = (data.get("delivery_notes") or "").strip()
+
+    if not cust_name or not cust_mobile:
+        return jsonify({"detail": "Please provide recipient name and mobile number"}), 400
+    if not cust_address:
+        return jsonify({"detail": "Please provide your full delivery address"}), 400
 
     with get_db() as conn:
         cur = conn.cursor()
         order_id = generate_order_id(conn)
 
-        subtotal = 0.0
         order_items_data = []
         for it in items:
-            cur.execute("SELECT id, name, size, pack_size, price, in_stock FROM products WHERE id = ?", (it.get("id"),))
+            cur.execute("SELECT id, name, size, pack_size, in_stock FROM products WHERE id = ?", (it.get("id"),))
             p = cur.fetchone()
             if not p:
                 return jsonify({"detail": f"Product {it.get('name')} not found"}), 400
-            item_price = float(p["price"])
-            qty = int(it.get("qty", 1))
-            item_total = item_price * qty
-            subtotal += item_total
+            qty = max(1, int(it.get("qty", 1)))
             order_items_data.append({
                 "id": p["id"],
                 "name": p["name"],
                 "size": p["size"],
                 "pack": p["pack_size"],
-                "price": item_price,
+                "price": 0.0,
                 "qty": qty,
-                "total": item_total
+                "total": 0.0
             })
 
-        if subtotal < min_order_amt:
-            return jsonify({"detail": f"Minimum order amount is ₹{int(min_order_amt)}"}), 400
-
-        bulk_discount = round((subtotal * (bulk_pct / 100.0)), 2) if subtotal >= bulk_threshold else 0.0
-
-        coupon_discount = 0.0
-        coupon_code = None
-        c_code_input = data.get("coupon_code")
-        if c_code_input and c_code_input.strip():
-            c_code = c_code_input.strip().upper()
-            cur.execute("SELECT * FROM coupons WHERE code = ? AND is_active = 1", (c_code,))
-            c_row = cur.fetchone()
-            if c_row:
-                c = dict(c_row)
-                if subtotal >= c["min_order"]:
-                    coupon_code = c["code"]
-                    if c["discount_type"] == "percent":
-                        coupon_discount = round(((subtotal - bulk_discount) * c["discount_value"]) / 100.0, 2)
-                    else:
-                        coupon_discount = round(c["discount_value"], 2)
-                    cur.execute("UPDATE coupons SET times_used = times_used + 1 WHERE id = ?", (c["id"],))
-
-        wallet_credit_used = 0.0
-        if data.get("use_wallet") and user and user.get("wallet_balance", 0) > 0:
-            available_wallet = float(user["wallet_balance"])
-            net_before_wallet = subtotal - bulk_discount - coupon_discount
-            wallet_credit_used = min(available_wallet, max(0.0, net_before_wallet - 10.0))
-            wallet_credit_used = round(wallet_credit_used, 2)
-            cur.execute("UPDATE users SET wallet_balance = wallet_balance - ? WHERE id = ?", (wallet_credit_used, user["id"]))
-
-        effective_items_total = subtotal - bulk_discount - coupon_discount
-        delivery_fee = 0.0 if effective_items_total >= free_deliv_threshold else standard_deliv_fee
-
-        gst_amount = 0.0
-        if gst_enabled:
-            gst_amount = round(((effective_items_total - wallet_credit_used) * (gst_rate / 100.0)), 2)
-
-        final_total = round(max(0.0, effective_items_total - wallet_credit_used + delivery_fee + gst_amount), 2)
-
-        payment_mode = "UPI" if (data.get("payment_mode") or "").upper() == "UPI" else "COD"
-        upi_ref = data.get("upi_ref_id")
-        payment_status = "Pending" if payment_mode == "COD" else ("Verification Pending" if upi_ref else "Pending")
+        # Cash on Delivery ONLY (Online payments removed; pricing confirmed directly with customer)
+        payment_mode = "COD"
+        payment_status = "Cash on Delivery"
         order_status = "Placed"
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         user_id = user["id"] if user else None
 
         cur.execute('''
         INSERT INTO orders (
-            id, user_id, customer_name, customer_mobile, customer_address, delivery_notes,
+            id, user_id, customer_name, customer_mobile, customer_email, customer_address, delivery_notes,
             items_json, subtotal, bulk_discount, coupon_code, coupon_discount,
             referral_credit_used, delivery_fee, gst_amount, total_amount, payment_mode,
             payment_status, upi_ref_id, order_status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, 0, 0, 0, 0, 'COD', 'Cash on Delivery', NULL, ?, ?, ?)
         ''', (
-            order_id, user_id, data.get("customer_name", "").strip(), data.get("customer_mobile", "").strip(),
-            data.get("customer_address", "").strip(), data.get("delivery_notes", "") or "",
-            json.dumps(order_items_data), subtotal, bulk_discount, coupon_code, coupon_discount,
-            wallet_credit_used, delivery_fee, gst_amount, final_total, payment_mode,
-            payment_status, upi_ref, order_status, now_str, now_str
+            order_id, user_id, cust_name, cust_mobile, cust_email,
+            cust_address, delivery_notes, json.dumps(order_items_data),
+            order_status, now_str, now_str
         ))
 
-        items_summary_lines = []
-        for it in order_items_data:
-            items_summary_lines.append(f"• {it['name']} x {it['qty']} pack ({it['size']}) = ₹{it['total']}")
+        items_summary_lines = [f"• {it['name']} ({it['size']}) × {it['qty']} pack(s)" for it in order_items_data]
         items_text = "\n".join(items_summary_lines)
 
-        owner_mobile = settings.get("owner_mobile", "9642677869")
         notification_title = f"New Order: {order_id}"
         notification_msg = (
-            f"🌿 NEW ORDER RECEIVED!\n"
+            f"🌿 NEW ORDER RECEIVED (SLG ECO PLATES)!\n"
             f"Order ID: {order_id}\n"
-            f"Customer: {data.get('customer_name')} ({data.get('customer_mobile')})\n"
-            f"Delivery Address: {data.get('customer_address')}\n"
-            f"Notes: {data.get('delivery_notes') or 'None'}\n"
+            f"Customer: {cust_name} ({cust_mobile})\n"
+            f"Email: {cust_email or 'Not provided'}\n"
+            f"Delivery Address: {cust_address}\n"
+            f"Notes: {delivery_notes or 'None'}\n"
             f"\nItems:\n{items_text}\n\n"
-            f"Subtotal: ₹{subtotal}\n"
-            f"Discount: ₹{bulk_discount + coupon_discount + wallet_credit_used}\n"
-            f"Delivery Fee: ₹{delivery_fee}\n"
-            f"Total Amount: ₹{final_total}\n"
-            f"Payment: {payment_mode} ({payment_status})\n"
+            f"Pricing: Price on Request (Contact customer directly)\n"
+            f"Payment: Cash on Delivery (COD)\n"
             f"Status: Placed"
         )
 
@@ -697,26 +903,42 @@ def place_order():
         ''', (
             notification_title,
             notification_msg,
-            json.dumps({"order_id": order_id, "amount": final_total, "mobile": data.get("customer_mobile")}),
+            json.dumps({"order_id": order_id, "mobile": cust_mobile, "email": cust_email}),
             now_str
         ))
 
         conn.commit()
 
+        # Send Gmail notifications in background (Company inbox + Customer confirmation)
+        order_dict = {
+            "id": order_id,
+            "customer_name": cust_name,
+            "customer_mobile": cust_mobile,
+            "customer_email": cust_email,
+            "customer_address": cust_address,
+            "delivery_notes": delivery_notes,
+            "items": order_items_data,
+            "payment_mode": payment_mode,
+            "created_at": now_str
+        }
+        send_new_order_email_to_company(order_dict)
+        send_order_placed_email_to_customer(order_dict)
+
         encoded_msg = urllib.parse.quote(notification_msg)
-        owner_wa_link = f"https://api.whatsapp.com/send?phone=91{owner_mobile}&text={encoded_msg}"
-        cust_wa_link = f"https://api.whatsapp.com/send?phone=91{data.get('customer_mobile')}&text={urllib.parse.quote('Thank you for ordering with Sri Lakshmi Ganapathi! Your order ' + order_id + ' of ₹' + str(final_total) + ' has been placed successfully.')}"
+        primary_wa_link = f"https://api.whatsapp.com/send?phone=91{PRIMARY_PHONE}&text={encoded_msg}"
+        cust_wa_link = f"https://api.whatsapp.com/send?phone=91{cust_mobile}&text={urllib.parse.quote('Thank you for ordering with Sri Lakshmi Ganapathi - Eco Plates Manufacturers! Your order ' + order_id + ' has been placed (Cash on Delivery). Our team will contact you shortly regarding the best price details.')}"
 
         return jsonify({
             "success": True,
             "order_id": order_id,
-            "total_amount": final_total,
+            "total_amount": 0,
             "payment_mode": payment_mode,
             "payment_status": payment_status,
             "order_status": order_status,
-            "owner_whatsapp_url": owner_wa_link,
+            "customer_email": cust_email,
+            "owner_whatsapp_url": primary_wa_link,
             "customer_whatsapp_url": cust_wa_link,
-            "message": "Order placed successfully! Expected delivery in Eluru within 2-4 hours."
+            "message": "Order placed successfully! We will contact you shortly for best price confirmation & Pan-India dispatch."
         })
 
 @app.route("/api/orders/my-orders", methods=["GET"])
@@ -776,33 +998,7 @@ def cancel_order(order_id):
 
 @app.route("/api/orders/<order_id>/submit-upi", methods=["POST"])
 def submit_upi_reference(order_id):
-    data = request.get_json(force=True) or {}
-    upi_ref = data.get("upi_ref_id", "").strip()
-    if not upi_ref or len(upi_ref) < 8:
-        return jsonify({"detail": "Please enter a valid 12-digit UPI Transaction ID / UTR"}), 400
-
-    with get_db() as conn:
-        cur = conn.cursor()
-        cur.execute("SELECT * FROM orders WHERE id = ?", (order_id,))
-        row = cur.fetchone()
-        if not row:
-            return jsonify({"detail": "Order not found"}), 404
-
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        cur.execute('''
-        UPDATE orders SET upi_ref_id = ?, payment_status = 'Verification Pending', updated_at = ? WHERE id = ?
-        ''', (upi_ref, now_str, order_id))
-
-        cur.execute('''
-        INSERT INTO notifications (type, title, message, target, target_id, data_json, created_at)
-        VALUES ('payment_submitted', 'UPI Payment Submitted', ?, 'owner', '1', ?, ?)
-        ''', (
-            f"Customer submitted UPI UTR {upi_ref} for order {order_id}",
-            json.dumps({"order_id": order_id, "upi_ref": upi_ref}),
-            now_str
-        ))
-        conn.commit()
-        return jsonify({"success": True, "message": "UPI Transaction ID submitted. Verification pending with owner."})
+    return jsonify({"detail": "Online payments are disabled. All orders are Cash on Delivery (COD) only."}), 400
 
 # ----------------- OWNER DASHBOARD API -----------------
 
@@ -847,15 +1043,17 @@ def get_owner_overview():
             "success": True,
             "metrics": {
                 "today_orders_count": today_count,
-                "today_orders_value": today_revenue,
+                "today_orders_value": 0,
                 "to_be_delivered": to_be_delivered,
                 "delivered_today": delivered_today,
-                "today_earnings": today_revenue,
-                "this_month_earnings": this_month_earnings,
-                "lifetime_earnings": lifetime_earnings,
-                "cod_to_collect": cod_to_collect,
-                "upi_pending_verification": upi_pending_count,
-                "unread_notifications": unread_notifications
+                "today_earnings": 0,
+                "this_month_earnings": 0,
+                "lifetime_earnings": 0,
+                "cod_to_collect": 0,
+                "upi_pending_verification": 0,
+                "unread_notifications": unread_notifications,
+                "email_configured": is_smtp_configured(),
+                "company_email": COMPANY_EMAIL
             }
         })
 
@@ -979,8 +1177,8 @@ def update_order_status(order_id):
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         cur.execute("UPDATE orders SET order_status = ?, updated_at = ? WHERE id = ?", (new_status, now_str, order_id))
 
-        if new_status == "Delivered" and order["payment_mode"] == "COD":
-            cur.execute("UPDATE orders SET payment_status = 'Received' WHERE id = ?", (order_id,))
+        if new_status == "Delivered":
+            cur.execute("UPDATE orders SET payment_status = 'Delivered (COD)' WHERE id = ?", (order_id,))
 
         # CUSTOMER STATUS NOTIFICATION:
         if order["user_id"]:
@@ -989,40 +1187,33 @@ def update_order_status(order_id):
             VALUES ('order_status', ?, ?, 'customer', ?, ?, ?)
             ''', (
                 f"Order #{order_id} is now {new_status}!",
-                f"Your Sri Lakshmi Ganapathi order #{order_id} status changed to '{new_status}'.",
+                f"Your {COMPANY_SHORT} order #{order_id} status changed to '{new_status}'.",
                 str(order["user_id"]),
                 json.dumps({"order_id": order_id, "status": new_status}),
                 now_str
             ))
 
-        # REFERRAL REWARD TRIGGER:
-        if new_status == "Delivered" and order["user_id"]:
-            user_id = order["user_id"]
-            cur.execute("SELECT * FROM referrals WHERE referred_user_id = ? AND status = 'pending'", (user_id,))
-            ref_record = cur.fetchone()
-            if ref_record:
-                referrer_id = ref_record["referrer_user_id"]
-                reward_amt = float(ref_record["referrer_reward"])
-                cur.execute("UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?", (reward_amt, referrer_id))
-                cur.execute("UPDATE referrals SET status = 'completed', order_id = ?, completed_at = ? WHERE id = ?", (order_id, now_str, ref_record["id"]))
-                cur.execute('''
-                INSERT INTO notifications (type, title, message, target, target_id, data_json, created_at)
-                VALUES ('referral_reward', 'Referral Reward Credited', ?, 'customer', ?, ?, ?)
-                ''', (
-                    f"Congratulations! Your referral reward of ₹{reward_amt} has been credited to your wallet for order {order_id}.",
-                    str(referrer_id),
-                    json.dumps({"reward": reward_amt, "order_id": order_id}),
-                    now_str
-                ))
-
         conn.commit()
 
-        wa_text = f"Hello {order['customer_name']}, your Sri Lakshmi Ganapathi order {order_id} status is now: *{new_status}*."
+        # Send Gmail alert to customer when Out for Delivery or Delivered
+        order_dict = dict(order)
+        order_dict["order_status"] = new_status
+        try:
+            order_dict["items"] = json.loads(order_dict.get("items_json") or "[]")
+        except Exception:
+            order_dict["items"] = []
+        send_status_email_to_customer(order_dict, new_status)
+
+        wa_text = f"Hello {order['customer_name']}, your {COMPANY_SHORT} order {order_id} status is now: *{new_status}*."
         customer_wa = f"https://api.whatsapp.com/send?phone=91{order['customer_mobile']}&text={urllib.parse.quote(wa_text)}"
 
         return jsonify({
             "success": True,
-            "message": f"Order status updated to {new_status}",
+            "message": f"Order status updated to {new_status}" + (
+                f" (Gmail notification queued for {order_dict.get('customer_email')})"
+                if new_status in ("Out for Delivery", "Delivered") and order_dict.get("customer_email")
+                else ""
+            ),
             "customer_whatsapp_url": customer_wa
         })
 
@@ -1065,12 +1256,11 @@ def get_order_invoice(order_id):
             "success": True,
             "order": order,
             "business": {
-                "name": settings.get("business_name", "Sri Lakshmi Ganapathi - Areca Plates"),
-                "tagline": settings.get("business_tagline", "Sustainable. Natural. Pure."),
-                "address": settings.get("business_address", "8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, AP 534001"),
-                "phones": settings.get("business_phones", "9849052800, 9642677869"),
-                "upi_id": settings.get("upi_id", "anandmajji141@axl"),
-                "gstin": "37AAAPL1234F1Z8"
+                "name": settings.get("business_name", COMPANY_NAME),
+                "tagline": settings.get("business_tagline", COMPANY_TAGLINE),
+                "address": settings.get("business_address", COMPANY_ADDRESS),
+                "phones": COMPANY_PHONES_STR,
+                "email": COMPANY_EMAIL
             }
         })
 
@@ -1111,10 +1301,8 @@ def export_orders_csv():
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow([
-            "Order ID", "Date", "Customer Name", "Mobile", "Address",
-            "Items Summary", "Subtotal (INR)", "Bulk Discount", "Coupon Discount",
-            "Delivery Fee", "Total Amount (INR)", "Payment Mode", "Payment Status",
-            "UPI Reference UTR", "Order Status"
+            "Order ID", "Date", "Customer Name", "Mobile", "Email", "Address",
+            "Notes", "Items Summary", "Payment Mode", "Payment Status", "Order Status"
         ])
 
         for r in rows:
@@ -1123,12 +1311,12 @@ def export_orders_csv():
                 items_str = "; ".join([f"{it['name']} x {it['qty']} ({it['size']})" for it in items])
             except Exception:
                 items_str = ""
+            cust_email = r["customer_email"] if "customer_email" in r.keys() else ""
 
             writer.writerow([
-                r["id"], r["created_at"], r["customer_name"], r["customer_mobile"], r["customer_address"],
-                items_str, r["subtotal"], r["bulk_discount"], r["coupon_discount"],
-                r["delivery_fee"], r["total_amount"], r["payment_mode"], r["payment_status"],
-                r["upi_ref_id"] or "", r["order_status"]
+                r["id"], r["created_at"], r["customer_name"], r["customer_mobile"], cust_email or "",
+                r["customer_address"], r["delivery_notes"] or "", items_str,
+                "Cash on Delivery", r["payment_status"], r["order_status"]
             ])
 
         output.seek(0)
@@ -1271,13 +1459,29 @@ def submit_enquiry():
         ))
         conn.commit()
 
-        owner_mobile = get_setting("owner_mobile", "9642677869")
-        msg = f"🌿 New Bulk Enquiry: {name} ({mobile}) for {event_type} on {event_date}. Quantity: {quantity}. Note: {message}"
-        wa_url = f"https://api.whatsapp.com/send?phone=91{owner_mobile}&text={urllib.parse.quote(msg)}"
+        msg = f"🌿 New Bulk Enquiry (SLG Eco Plates): {name} ({mobile}) for {event_type} on {event_date}. Quantity: {quantity}. Note: {message}"
+        wa_url = f"https://api.whatsapp.com/send?phone=91{PRIMARY_PHONE}&text={urllib.parse.quote(msg)}"
+
+        # Also email company inbox for bulk enquiries
+        enq_html = _build_email_wrapper(
+            "📩 New Bulk Order Enquiry",
+            f"Submitted by {name} (+91 {mobile})",
+            f"""
+            <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.7;">
+              <div><b>Name:</b> {name}</div>
+              <div><b>Mobile:</b> <a href="tel:{mobile}" style="color:#1F6B3A;font-weight:700;">+91 {mobile}</a></div>
+              <div><b>Event Type:</b> {event_type}</div>
+              <div><b>Event Date:</b> {event_date}</div>
+              <div><b>Estimated Quantity:</b> {quantity}</div>
+              <div><b>Message:</b> {message or 'None'}</div>
+            </div>
+            """
+        )
+        send_email_async(COMPANY_EMAIL, f"Bulk Enquiry from {name} ({event_type}) | SLG Eco Plates", enq_html, msg)
 
         return jsonify({
             "success": True,
-            "message": "Enquiry received! Sri Lakshmi Ganapathi will contact you shortly.",
+            "message": "Enquiry received! Our team at Sri Lakshmi Ganapathi - Eco Plates will contact you shortly.",
             "owner_whatsapp_url": wa_url
         })
 
@@ -1312,20 +1516,20 @@ def get_public_settings():
     return jsonify({
         "success": True,
         "settings": {
-            "business_name": s.get("business_name", "SRI LAKSHMI GANAPATHI - ARECA PLATES MANUFACTURERS"),
-            "business_tagline": s.get("business_tagline", "Sustainable. Natural. Pure."),
-            "business_address": s.get("business_address", "8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Eluru District, Andhra Pradesh 534001"),
-            "business_phones": s.get("business_phones", "9849052800, 9642677869, 9346326432, 8309729149"),
-            "owner_mobile": s.get("owner_mobile", "9642677869"),
+            "business_name": s.get("business_name", COMPANY_NAME),
+            "business_tagline": s.get("business_tagline", COMPANY_TAGLINE),
+            "business_address": s.get("business_address", COMPANY_ADDRESS),
+            "business_phones": COMPANY_PHONES_STR,
+            "primary_phone": PRIMARY_PHONE,
+            "secondary_phone": SECONDARY_PHONE,
+            "third_phone": THIRD_PHONE,
+            "owner_mobile": PRIMARY_PHONE,
+            "company_email": COMPANY_EMAIL,
+            "delivery_coverage": "All India Delivery",
             "opening_hours": s.get("opening_hours", "7:30 AM - 9:00 PM (Monday - Sunday)"),
-            "delivery_fee": float(s.get("delivery_fee", "40")),
-            "free_delivery_threshold": float(s.get("free_delivery_threshold", "500")),
-            "min_order_amount": float(s.get("min_order_amount", "100")),
-            "bulk_discount_pct": float(s.get("bulk_discount_pct", "5")),
-            "bulk_discount_threshold": float(s.get("bulk_discount_threshold", "2000")),
-            "gst_enabled": s.get("gst_enabled", "0") == "1",
-            "gst_rate": float(s.get("gst_rate", "5")),
-            "upi_id": s.get("upi_id", "anandmajji141@axl")
+            "payment_mode_only": "COD",
+            "prices_hidden": True,
+            "email_configured": is_smtp_configured()
         }
     })
 
@@ -1367,32 +1571,29 @@ def change_owner_password():
         conn.commit()
     return jsonify({"success": True, "message": "Owner password changed successfully"})
 
-# ----------------- DYNAMIC UPI QR CODE -----------------
+# ----------------- GMAIL TEST ENDPOINT (TEAM ADMIN) -----------------
 
-@app.route("/api/upi/qr", methods=["GET"])
-def generate_upi_qr():
-    amount = float(request.args.get("amount", 0.0))
-    order_id = request.args.get("order_id", "SLG-PAY")
-    upi_id = get_setting("upi_id", "anandmajji141@axl")
-    merchant_name = "Sri Lakshmi Ganapathi"
-    encoded_name = urllib.parse.quote(merchant_name)
-    upi_url = f"upi://pay?pa={upi_id}&pn={encoded_name}&am={amount:.2f}&cu=INR&tn={order_id}"
-
-    qr = qrcode.QRCode(
-        version=1,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=8,
-        border=2,
+@app.route("/api/owner/test-email", methods=["POST"])
+def test_email_setup():
+    user = get_current_user()
+    if not user or user.get("role") != "owner":
+        return jsonify({"detail": "Admin access required"}), 403
+    if not is_smtp_configured():
+        return jsonify({
+            "success": False,
+            "message": "SMTP_APP_PASSWORD is not configured yet. Add SMTP_EMAIL=Slgmanufacturers@gmail.com and SMTP_APP_PASSWORD=<16-char-Google-App-Password> in your Render Environment Variables."
+        }), 400
+    data = request.get_json(force=True) or {}
+    to_email = (data.get("email") or COMPANY_EMAIL).strip()
+    html = _build_email_wrapper(
+        "✅ Gmail Alerts Active!",
+        "This is a test notification from Sri Lakshmi Ganapathi - Eco Plates Manufacturers.",
+        "<p style='font-size:13px;'>Your Gmail SMTP integration is working properly. New orders will arrive at <b>Slgmanufacturers@gmail.com</b>, and customers will automatically receive emails when orders are <b>Out for Delivery</b> and <b>Delivered</b>.</p>"
     )
-    qr.add_data(upi_url)
-    qr.make(fit=True)
-
-    img = qr.make_image(fill_color="#1F6B3A", back_color="#FAF8F2")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    buf.seek(0)
-
-    return send_file(buf, mimetype="image/png")
+    ok = _send_email_sync(to_email, "Test Email | Sri Lakshmi Ganapathi Eco Plates", html, "Your Gmail alerts are active!")
+    if ok:
+        return jsonify({"success": True, "message": f"Test email sent successfully to {to_email}!"})
+    return jsonify({"success": False, "message": "Failed to send test email. Please check SMTP_EMAIL and SMTP_APP_PASSWORD."}), 500
 
 # ----------------- AI SUPPORT CHATBOT & PUBLIC TRACKING -----------------
 
@@ -1400,7 +1601,7 @@ def generate_upi_qr():
 def track_order_public(order_id):
     with get_db() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT * FROM orders WHERE id = ? OR upi_ref_id = ?", (order_id.strip(), order_id.strip()))
+        cur.execute("SELECT * FROM orders WHERE id = ?", (order_id.strip(),))
         row = cur.fetchone()
         if not row:
             return jsonify({"detail": "Order not found"}), 404
@@ -1425,7 +1626,6 @@ def support_chat():
 
     # Check order tracking intent
     if any(k in msg_lower for k in ["track", "order", "status", "where is", "delivery status", "ఆర్డర్", "స్టేటస్", "slg-"]):
-        # Extract order ID if in message
         import re
         order_match = re.search(r"SLG-\d{4}-\d{4}", user_msg.upper())
         target_order_id = order_match.group(0) if order_match else None
@@ -1448,75 +1648,83 @@ def support_chat():
                 except Exception:
                     o["items"] = []
                 order_data = o
-                items_desc = ", ".join([f"{it['name']} x {it['qty']}" for it in o["items"][:2]])
-                if len(o["items"]) > 2:
-                    items_desc += f" +{len(o['items'])-2} more"
+                items_desc = ", ".join([f"{it['name']} x {it['qty']}" for it in o["items"][:3]])
+                if len(o["items"]) > 3:
+                    items_desc += f" +{len(o['items'])-3} more"
 
                 if language == 'te':
-                    reply = f"నమస్తే! మీ ఆర్డర్ #{o['id']} ప్రస్తుతం '{o['order_status']}' స్థితిలో ఉంది.\n\n📦 వస్తువులు: {items_desc}\n💰 మొత్తం: ₹{o['total_amount']} ({o['payment_mode']})\n📍 డెలివరీ: {o['customer_address']}\n\nమా ఎలూరు మాధేపల్లి రోడ్ ఫ్యాక్టరీ నుండి త్వరలోనే సురక్షితంగా డెలివరీ చేయబడుతుంది."
+                    reply = f"నమస్తే! మీ ఆర్డర్ #{o['id']} ప్రస్తుతం '{o['order_status']}' స్థితిలో ఉంది.\n\n📦 వస్తువులు: {items_desc}\n💵 చెల్లింపు: క్యాష్ ఆన్ డెలివరీ (COD)\n📍 డెలివరీ: {o['customer_address']}\n\nడెలివరీ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ వస్తుంది!"
                 else:
-                    reply = f"Hello! Your order #{o['id']} is currently '{o['order_status']}'.\n\n📦 Items: {items_desc}\n💰 Total: ₹{o['total_amount']} ({o['payment_mode']})\n📍 Delivery Location: {o['customer_address']}\n\nOur team is ensuring safe, hygienic packing and prompt delivery from our Madhepalli Road unit."
+                    reply = f"Hello! Your order #{o['id']} is currently '{o['order_status']}'.\n\n📦 Items: {items_desc}\n💵 Payment: Cash on Delivery (COD)\n📍 Delivery Location: {o['customer_address']}\n\nYou will also receive Gmail updates when your order is Out for Delivery and Delivered!"
             else:
                 if user:
                     if language == 'te':
-                        reply = "మీ ఖాతాలో ఇప్పటివరకు ఎలాంటి ఆర్డర్లు లేవు. మా సహజసిద్ధమైన అరెకా ఆకు ప్లేట్లను షాపులో బ్రౌజ్ చేయండి!"
+                        reply = "మీ ఖాతాలో ఇప్పటివరకు ఎలాంటి ఆర్డర్లు లేవు. మా అరెకా మరియు ఇస్తరాకుల (లీఫ్ ప్లేట్లు) రకాలను షాపులో చూడండి!"
                     else:
-                        reply = "You don't have any active orders right now. Browse our 100% natural areca palm leaf plates in the shop!"
+                        reply = "You don't have any active orders right now. Browse our 54 varieties of eco-friendly areca & Isthar Akkulu leaf plates in the shop!"
                 else:
                     if language == 'te':
-                        reply = "మీ ఆర్డర్ స్థితిని తెలుసుకోవడానికి దయచేసి లాగిన్ అవ్వండి లేదా మీ ఆర్డర్ ఐడీ (ఉదా: SLG-2611-0001) ఇక్కడ టైప్ చేయండి."
+                        reply = "మీ ఆర్డర్ స్థితిని తెలుసుకోవడానికి దయచేసి లాగిన్ అవ్వండి లేదా మీ ఆర్డర్ ఐడీ (ఉదా: SLG-2612-0001) ఇక్కడ టైప్ చేయండి."
                     else:
-                        reply = "Please log in to your account to view your live orders, or enter your Order ID (e.g. SLG-2611-0001) to track directly."
+                        reply = "Please log in to your account to view your live orders, or enter your Order ID (e.g. SLG-2612-0001) to track directly."
 
-        quick_replies = ["View My Orders", "Delivery areas in Eluru", "Talk to Owner"]
+        quick_replies = ["View My Orders", "All-India Delivery", "Contact Us"]
 
-    # Check wedding / bulk catering intent
-    elif any(k in msg_lower for k in ["wedding", "500", "1000", "cater", "bulk", "event", "combo", "function", "పెళ్లి", "ఫంక్షన్", "బల్క్"]):
+    # Check pricing intent
+    elif any(k in msg_lower for k in ["price", "cost", "rate", "prize", "how much", "ధర", "రేటు"]):
         if language == 'te':
-            reply = "వివాహాలు, శుభకార్యాలు మరియు క్యాటరింగ్ కోసం మా వద్ద ప్రత్యేక కాంబో ప్యాక్‌లు మరియు బల్క్ డిస్కౌంట్లు ఉన్నాయి!\n\n🍽️ 500 మంది అతిథుల కోసం సిఫార్సు:\n• 500 x 10 అంగుళాల డిన్నర్ ప్లేట్లు\n• 1,000 x 4 అంగుళాల బౌల్స్ (సాంబార్, కూరలు, స్వీట్ కోసం)\n• 500 చెక్క కట్లరీ సెట్లు\n\n💡 ప్రయోజనాలు:\n• వెడ్డింగ్ గ్రాండ్ కాంబో: ₹1,600 (100 మందికి - ₹320 ఆదా!)\n• ₹2,000 పైబడిన ఆర్డర్లపై ఆటోమేటిక్ 5% బల్క్ డిస్కౌంట్ వర్తిస్తుంది!\n\nమరింత సమాచారం కోసం బల్క్ ఎంక్వైరీ ఫారమ్ నింపండి లేదా యజమాని ఆనంద్ మజ్జి గారిని సంప్రదించండి."
+            reply = "మా వద్ద అన్ని రకాల అరెకా మరియు ఇస్తరాకుల ప్లేట్లకు ఉత్తమ ధరలు అందించబడతాయి! మీ ఆర్డర్ పరిమాణం మరియు అవసరాలను బట్టి మేము మీకు సరిపడే ధరను నిర్ణయిస్తాము.\n\n💡 ముందుగా యాప్‌లో ఆన్‌లైన్ ఆర్డర్ చేయండి — ధరల గురించి చింతించవద్దు!\n📞 నేరుగా మమ్మల్ని సంప్రదించండి:\n1) 9849052800 (మొదటి ప్రాధాన్యత)\n2) 8309729149 (రెండవ ప్రాధాన్యత)\n3) 9642677869 (మూడవ ప్రాధాన్యత)\n📧 Gmail: Slgmanufacturers@gmail.com"
         else:
-            reply = "We specialize in catering & grand events like weddings, birthdays, and puja functions!\n\n🍽️ Catering Recommendation for 500 Guests:\n• 500 x 10\" Round Heavy Dinner Plates\n• 1,000 x 4\" Bowls (for sambar, curries, sweet/payasam)\n• 500 Natural Birchwood Cutlery Sets\n\n💡 Smart Combos Available:\n• Party Combo: ₹800 (50 guests)\n• Wedding Grand Combo: ₹1,600 (100 guests - Save ₹320!)\n• Automatic 5% Flat Bulk Discount on orders above ₹2,000!\n\nWould you like to submit an event enquiry or chat with Owner Anand Majji directly?"
-        quick_replies = ["Bulk Enquiry Form", "View Combos in Shop", "WhatsApp Owner"]
+            reply = "We offer flexible, factory-direct custom pricing tailored to every customer's needs & order quantity!\n\n💡 Go ahead and place your order online freely — no fixed prices shown so we can offer you the very best deal directly.\n\n📞 Contact Us for Best Price:\n1) +91 9849052800 (1st Priority — Always Available)\n2) +91 8309729149 (2nd Priority)\n3) +91 9642677869 (3rd Priority)\n📧 Email: Slgmanufacturers@gmail.com"
+        quick_replies = ["Browse All 54 Items", "Bulk Enquiry Form", "Contact Us"]
+
+    # Check wedding / bulk catering / variety intent
+    elif any(k in msg_lower for k in ["wedding", "500", "1000", "cater", "bulk", "event", "combo", "function", "leaf", "isthar", "పెళ్లి", "ఫంక్షన్", "బల్క్", "ఇస్తరాకు"]):
+        if language == 'te':
+            reply = "మా శ్రీ లక్ష్మీ గణపతి - ఎకో ప్లేట్స్ మాన్యుఫ్యాక్చరర్స్ వద్ద వివాహాలు, శుభకార్యాలు మరియు క్యాటరింగ్ కోసం 54 రకాల ప్లేట్లు అందుబాటులో ఉన్నాయి!\n\n• స్క్వేర్ ప్లేట్లు (4\" నుండి 10\" & 7x8\" రెక్టాంగిల్)\n• రౌండ్ & లిప్ ప్లేట్లు (6\" నుండి 12\")\n• బౌల్స్ (2.5\" నుండి 8\" సలాడ్, పిరమిడ్, డీప్ బౌల్స్)\n• ట్రేలు & కంపార్ట్‌మెంట్ ప్లేట్లు (2CP, 3CP, 4CP, 5CP, 6CP, సుషీ ట్రే)\n• హార్ట్ షేప్, ఓవల్ బౌల్ & 6\" అరెకా స్పూన్\n• ఇస్తరాకులు / లీఫ్ ప్లేట్లు (బ్రౌన్ & వైట్ — 10\", 14\", 15\", 16\", 18\" & సిట్టింగ్)\n\nఉత్తమ ధరల కోసం మమ్మల్ని సంప్రదించండి: 9849052800, 8309729149, 9642677869"
+        else:
+            reply = "Sri Lakshmi Ganapathi - Eco Plates Manufacturers offers 54 varieties of natural areca & stitched leaf plates for weddings, catering & events!\n\n• Square & Rectangle Plates (4\" to 10\", 7x8\" Rectangle)\n• Round & Lip Plates (6\" to 12\")\n• Bowls & Salad Bowls (2.5\" to 8\", Deep, Pyramid)\n• Trays & Sushi Trays (2x4\", 6x9\", 10x14\", 11x13\", 13x3.5\")\n• Assorted & Compartment Plates (Heart, Oval, 2CP/3CP/4CP/5CP/6CP, 6\" Spoon)\n• Isthar Akkulu Leaf Plates (Brown & White — 10\", 14\", 15\", 16\", 18\" incl. Sitting)\n\nContact us directly for custom bulk pricing: 9849052800, 8309729149, 9642677869"
+        quick_replies = ["Bulk Enquiry Form", "Browse All 54 Items", "Contact Us"]
 
     # Check heat/sambar/leak-proof/chemical-free intent
     elif any(k in msg_lower for k in ["leak", "hot", "sambar", "curry", "water", "chemical", "microwave", "safe", "plastic", "ఆకు", "సాంబార్", "నాణ్యత"]):
         if language == 'te':
-            reply = "మా శ్రీ లక్ష్మీ గణపతి అరెకా ప్లేట్లు 100% సహజసిద్ధమైన తాటాకులతో (సుపారీ ఆకులు) తయారు చేయబడ్డాయి:\n\n🌿 ఎటువంటి రసాయనాలు, ప్లాస్టిక్ లేదా మైనం (wax) వాడబడవు.\n🔥 వేడి సాంబార్, రసం, నూనె పదార్ధాలు పోసినా మెత్తబడవు లేదా లీక్ కావు.\n♨️ మైక్రోవేవ్‌లో 2 నిమిషాల వరకు వేడి చేసుకోవచ్చు మరియు ఫ్రిజ్/డీప్‌ఫ్రీజర్‌లో నిల్వ చేయవచ్చు.\n🌱 వాడిన తర్వాత కేవలం 60-90 రోజుల్లో సహజ ఎరువుగా మారిపోతాయి."
+            reply = "మా శ్రీ లక్ష్మీ గణపతి ఎకో ప్లేట్లు మరియు ఇస్తరాకులు 100% సహజమైనవి:\n\n🌿 ఎటువంటి రసాయనాలు, ప్లాస్టిక్ లేదా మైనం వాడబడవు.\n🔥 వేడి సాంబార్, రసం, కూరలు పోసినా మెత్తబడవు లేదా లీక్ కావు.\n♨️ మైక్రోవేవ్ మరియు ఫ్రీజర్ సేఫ్.\n🌱 వాడిన తర్వాత సహజంగా ఎరువుగా మారిపోతాయి."
         else:
-            reply = "Sri Lakshmi Ganapathi areca plates are 100% natural, steam-pressed from naturally fallen palm fronds:\n\n🌿 Zero Chemicals & Zero Plastics: No synthetic coatings, glue, or wax.\n🔥 Boiling Hot & Liquid Proof: Sturdy enough to hold boiling hot sambar, rasam, biryani, and heavy gravies without getting soggy or leaking.\n♨️ Microwave & Freezer Safe: Safe for reheating up to 2 minutes in the microwave and freezer safe.\n🌱 100% Backyard Compostable: Naturally degrades into rich organic compost in 60 to 90 days."
-        quick_replies = ["Browse All Plates", "Plates for 500 guests", "Track my order"]
+            reply = "Sri Lakshmi Ganapathi eco plates & Isthar Akkulu leaf plates are 100% natural:\n\n🌿 Zero Chemicals & Zero Plastics: No synthetic coatings, glue, or wax.\n🔥 Boiling Hot & Liquid Proof: Holds hot sambar, rasam, biryani, and heavy gravies without leaking.\n♨️ Microwave & Freezer Safe.\n🌱 100% Biodegradable & Compostable."
+        quick_replies = ["Browse All 54 Items", "All-India Delivery", "Contact Us"]
 
-    # Check delivery charges & timing intent
-    elif any(k in msg_lower for k in ["delivery", "charge", "eluru", "timing", "free delivery", "డెలివరీ", "చార్జీలు", "ఎలూరు"]):
+    # Check delivery intent
+    elif any(k in msg_lower for k in ["delivery", "charge", "india", "eluru", "timing", "ship", "డెలివరీ", "చార్జీలు"]):
         if language == 'te':
-            reply = "🚚 డెలివరీ వివరాలు:\n• ఎలూరు నగరంలో ₹500 పైబడిన ఆర్డర్లపై డెలివరీ పూర్తిగా ఉచితం (FREE)!\n• ₹500 కంటే తక్కువ ఆర్డర్లపై సాధారణ ఛార్జీ ₹40 మాత్రమే.\n• డెలివరీ సమయం: సాధారణంగా 2 నుండి 4 గంటల్లో మీ ఇంటి వద్దకే చేరుతుంది.\n• కవరింగ్ ఏరియాలు: మాధేపల్లి రోడ్, సుంకరవారి తోట, తంగెళ్ళమూడి, శనివారపుపేట, వట్లూరు, పవర్‌పేట్, ఆర్.ఆర్. పేట్, ఫైర్ స్టేషన్ సెంటర్, అశోక్ నగర్ మరియు పరిసర మండలాలు."
+            reply = "🚚 ఆల్-ఇండియా డెలివరీ (భారతదేశం అంతటా):\nమేము ఏలూరు నుండి భారతదేశం అంతటా ఏ నగరానికి, పట్టణానికి లేదా గ్రామానికైనా సురక్షితంగా డెలివరీ చేస్తాము!\n• చెక్‌అవుట్‌లో మీ పూర్తి చిరునామా మరియు పిన్‌కోడ్ నమోదు చేయండి.\n• ఆర్డర్ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ పంపబడుతుంది."
         else:
-            reply = "🚚 Delivery Information:\n• FREE Doorstep Delivery within Eluru on all orders above ₹500!\n• For orders under ₹500, nominal delivery fee is only ₹40.\n• Typical delivery time: Within 2 to 4 hours in Eluru.\n• Areas covered: Madhepalli Road, Sunkaravaari Thota, Tangellamudi, Sanivarapupeta, Vatluru, Powerpet, R.R. Pet, Fire Station Center, Ashok Nagar, and surrounding mandals."
-        quick_replies = ["Delivery Safe Instructions", "Track my order", "Payment options"]
+            reply = "🚚 Pan-India Doorstep Delivery:\nWe deliver our eco plates & leaf plates all over India — enter your complete state, district, city/village and pincode at checkout!\n• Live order tracking right inside My Orders.\n• Automatic Gmail updates when your order is Out for Delivery and Delivered."
+        quick_replies = ["Track my order", "Payment options", "Contact Us"]
 
-    # Check payment & UPI intent
-    elif any(k in msg_lower for k in ["payment", "upi", "cod", "cash", "gpay", "phonepe", "paytm", "పేమెంట్", "యూపీఐ"]):
+    # Check payment intent (COD ONLY)
+    elif any(k in msg_lower for k in ["payment", "upi", "cod", "cash", "gpay", "phonepe", "paytm", "online", "పేమెంట్", "యూపీఐ"]):
         if language == 'te':
-            reply = "💳 చెల్లింపు పద్ధతులు:\n1. క్యాష్ ఆన్ డెలివరీ (COD) - డెలివరీ సమయంలో నగదు చెల్లించవచ్చు (అత్యంత సులభం!).\n2. ఆన్‌లైన్ UPI - మా అధికారిక UPI ఐడీకి మాత్రమే: anandmajji141@axl (Google Pay, PhonePe, Paytm, BHIM ద్వారా స్కాన్ చేసి చెల్లించవచ్చు)."
+            reply = "💵 చెల్లింపు విధానం: క్యాష్ ఆన్ డెలివరీ (COD) మాత్రమే!\nఆన్‌లైన్ పేమెంట్స్ లేవు. మీరు యాప్‌లో సులభంగా ఆర్డర్ చేయవచ్చు, మరియు ధరల వివరాల కోసం మేము నేరుగా మీతో మాట్లాడతాము."
         else:
-            reply = "💳 Safe & Reliable Payment Options:\n1. Cash on Delivery (COD): Pay cash when plates are delivered to your door (Recommended).\n2. Online via UPI: Pay securely to our official factory UPI ID: anandmajji141@axl using Google Pay, PhonePe, Paytm, or BHIM.\n\nAfter UPI payment, simply enter your 12-digit transaction UTR for instant verification."
-        quick_replies = ["Payment Options", "Shop Now", "Talk to Owner"]
+            reply = "💵 Payment Mode: Cash on Delivery (COD) Only!\nWe do not collect online payments on the app. Place your order online effortlessly, and our team will personally confirm the best price with you directly!"
+        quick_replies = ["Browse All 54 Items", "All-India Delivery", "Contact Us"]
 
-    # Check human / owner escalation
-    elif any(k in msg_lower for k in ["owner", "anand", "majji", "call", "human", "phone", "contact", "support", "నెంబర్", "ఫోన్", "మాట్లాడాలి"]):
+    # Check contact us escalation
+    elif any(k in msg_lower for k in ["owner", "call", "human", "phone", "contact", "support", "email", "gmail", "number", "నెంబర్", "ఫోన్", "మాట్లాడాలి"]):
         if language == 'te':
-            reply = "శ్రీ లక్ష్మీ గణపతి యజమానితో నేరుగా మాట్లాడండి:\n\n👑 యజమాని: ఆనంద్ మజ్జి (Anand Majji)\n📱 మొబైల్ / వాట్సాప్: 9642677869\n📞 ఫ్యాక్టరీ లైన్: 9849052800\n📍 చిరునామా: 8-176, బ్లాక్ 3, సుంకరవారి తోట, మాధేపల్లి రోడ్, ఎలూరు - 534001\n\nవాట్సాప్‌లో మెసేజ్ చేయడానికి లేదా కాల్ చేయడానికి కింద బటన్లు ఉపయోగించండి!"
+            reply = "శ్రీ లక్ష్మీ గణపతి - ఎకో ప్లేట్స్ మాన్యుఫ్యాక్చరర్స్‌ను నేరుగా సంప్రదించండి:\n\n📞 మా నంబర్లు (ప్రాధాన్యత క్రమంలో):\n1) 9849052800 (మొదటి ప్రాధాన్యత — ఎల్లప్పుడూ అందుబాటులో)\n2) 8309729149 (రెండవ ప్రాధాన్యత)\n3) 9642677869 (మూడవ ప్రాధాన్యత)\n📧 Gmail: Slgmanufacturers@gmail.com\n📍 చిరునామా: 8-176, బ్లాక్ 3, సుంకరవారి తోట, మాధేపల్లి రోడ్, ఏలూరు, AP - 534001"
         else:
-            reply = "Connect directly with the business owner:\n\n👑 Owner: Anand Majji\n📱 Mobile / WhatsApp: +91 9642677869\n📞 Factory Hotline: +91 9849052800\n📍 Factory Address: 8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru - 534001\n\nClick the WhatsApp button below to start a direct chat with Anand Majji!"
-        quick_replies = ["WhatsApp Owner", "Call 9642677869", "Factory Directions"]
+            reply = "Connect directly with us — Sri Lakshmi Ganapathi Eco Plates Manufacturers:\n\n📞 Our Numbers (Priority Order):\n1) +91 9849052800 (1st Priority — Always Available)\n2) +91 8309729149 (2nd Priority)\n3) +91 9642677869 (3rd Priority)\n📧 Email: Slgmanufacturers@gmail.com\n📍 Unit: 8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, AP - 534001"
+        quick_replies = ["WhatsApp Us", "Call 9849052800", "Bulk Enquiry Form"]
 
     # Default friendly assistant greeting
     else:
         if language == 'te':
-            reply = "నమస్తే! 🙏 నేను శ్రీ లక్ష్మీ గణపతి AI సహాయకుడిని. అరెకా ఆకు ప్లేట్లు, ఆర్డర్ ట్రాకింగ్, డెలివరీ చిరునామా, బల్క్ డిస్కౌంట్లు లేదా పెళ్లి కాంబోల గురించి మీరు ఏమైనా అడగవచ్చు. మీకు ఎలా సహాయపడగలను?"
+            reply = "నమస్తే! 🙏 నేను శ్రీ లక్ష్మీ గణపతి - ఎకో ప్లేట్స్ AI సహాయకుడిని. మా 54 రకాల అరెకా & ఇస్తరాకు ప్లేట్లు, ఆర్డర్ ట్రాకింగ్, ఆల్-ఇండియా డెలివరీ లేదా ధరల కోసం మమ్మల్ని అడగవచ్చు. మీకు ఎలా సహాయపడగలను?"
         else:
-            reply = "Namaste! 🙏 I am your Sri Lakshmi Ganapathi Smart Assistant. I can help you track your orders, recommend plate quantities for events & weddings, check delivery areas in Eluru, or connect you with Owner Anand Majji. How can I help you today?"
-        quick_replies = ["Track my order", "Plates for 500 guests", "Hot curry & sambar proof?", "Delivery areas in Eluru", "Talk to Owner"]
+            reply = "Namaste! 🙏 I am your Sri Lakshmi Ganapathi - Eco Plates Smart Assistant. Ask me about our 54 varieties of areca & Isthar Akkulu leaf plates, live order tracking, Pan-India delivery, Cash on Delivery, or how to contact us for best pricing!"
+        quick_replies = ["Track my order", "Contact Us for Price", "All-India Delivery", "Browse All 54 Items", "Bulk Enquiry Form"]
 
     return jsonify({
         "success": True,

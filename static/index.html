@@ -3,29 +3,29 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Sri Lakshmi Ganapathi | Natural Areca Leaf Plates Manufacturer - Eluru</title>
+  <title>Sri Lakshmi Ganapathi | Eco Plates Manufacturers - All-India Delivery</title>
   
   <!-- SEO Meta Tags -->
-  <meta name="description" content="Sri Lakshmi Ganapathi - Leading manufacturer of 100% natural, biodegradable areca palm leaf plates, bowls and cutlery in Eluru, Andhra Pradesh. Sustainable. Natural. Pure. Factory direct prices and doorstep delivery in Eluru.">
-  <meta name="keywords" content="areca plates Eluru, areca leaf plates manufacturer, Sri Lakshmi Ganapathi, eco friendly plates Eluru, biodegradable dinnerware Andhra Pradesh, wedding combo plates, natural palm leaf tableware, catering plates Eluru">
-  <meta name="author" content="Sri Lakshmi Ganapathi">
+  <meta name="description" content="Sri Lakshmi Ganapathi - Leading manufacturer of 100% natural, biodegradable eco plates, areca palm leaf dinnerware & Isthar Akkulu leaf plates with All-India delivery. Sustainable. Natural. Pure.">
+  <meta name="keywords" content="eco plates, Sri Lakshmi Ganapathi, leaf plates manufacturer, Isthar Akkulu, areca leaf plates, biodegradable dinnerware India, wedding plates, catering plates, eco friendly plates">
+  <meta name="author" content="Sri Lakshmi Ganapathi - Eco Plates Manufacturers">
   <meta name="robots" content="index, follow">
   
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Sri Lakshmi Ganapathi | Areca Leaf Plates Manufacturer - Eluru">
-  <meta property="og:description" content="Sustainable. Natural. Pure. 100% natural and compostable areca palm leaf tableware made in Eluru, Andhra Pradesh.">
-  <meta property="og:image" content="/static/assets/images/brand_logo.png">
+  <meta property="og:title" content="Sri Lakshmi Ganapathi | Eco Plates Manufacturers">
+  <meta property="og:description" content="Sustainable. Natural. Pure. 54+ varieties of natural areca & Isthar Akkulu leaf plates delivered across all of India.">
+  <meta property="og:image" content="/static/assets/images/brand_logo.png?v=3.0">
 
   <!-- PWA Meta Tags -->
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#1F6B3A">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="SLG Areca">
+  <meta name="apple-mobile-web-app-title" content="SLG Eco">
   
-  <link rel="icon" type="image/png" href="/static/assets/images/favicon.png">
-  <link rel="apple-touch-icon" href="/static/assets/images/icon-192.png">
+  <link rel="icon" type="image/png" href="/static/assets/images/favicon.png?v=3.0">
+  <link rel="apple-touch-icon" href="/static/assets/images/icon-192.png?v=3.0">
 
   <!-- Google Fonts: Plus Jakarta Sans & Playfair Display -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -52,11 +52,11 @@
     }
   </script>
 
-  <!-- Chart.js for Owner Dashboard Analytics -->
+  <!-- Chart.js for Dashboard Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="/static/css/styles.css?v=2.4">
+  <link rel="stylesheet" href="/static/css/styles.css?v=3.0">
 </head>
 <body class="bg-[#FAF8F2] text-[#1A2E1F] antialiased selection:bg-[#7DB545] selection:text-white">
   
@@ -64,8 +64,9 @@
   <div id="app-root">
     <!-- Initial Loading State -->
     <div class="min-h-screen flex flex-col items-center justify-center p-4">
-      <div class="w-16 h-16 rounded-full border-4 border-[#1F6B3A] border-t-transparent animate-spin mb-4"></div>
-      <h2 class="text-base font-bold text-[#1F6B3A] font-serif tracking-tight">SRI LAKSHMI GANAPATHI</h2>
+      <img src="/static/assets/images/leaf_emblem.png?v=3.0" alt="SLG Eco" class="w-20 h-20 object-contain mb-3 animate-pulse">
+      <h2 class="text-lg font-bold text-[#1F6B3A] font-serif tracking-tight">SRI LAKSHMI GANAPATHI</h2>
+      <p class="text-[11px] font-bold text-[#1F6B3A]/80 tracking-widest mt-0.5">ECO PLATES MANUFACTURERS</p>
       <p class="text-xs text-[#7DB545] font-semibold tracking-wider mt-1">SUSTAINABLE. NATURAL. PURE.</p>
     </div>
   </div>
@@ -73,18 +74,16 @@
   <!-- Toast Notification Container -->
   <div id="toast-container"></div>
 
-  <!-- Force Refresh Service Worker Cache if needed -->
+  <!-- Force Refresh Service Worker Cache -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(function(regs) {
-        for (let reg of regs) {
-          reg.update();
-        }
-      });
+      navigator.serviceWorker.register('/sw.js?v=3.0').then(function(reg) {
+        reg.update();
+      }).catch(function() {});
     }
   </script>
 
   <!-- Main Application Script -->
-  <script src="/static/js/app.js?v=2.4"></script>
+  <script src="/static/js/app.js?v=3.0"></script>
 </body>
 </html>

@@ -1,110 +1,62 @@
-# Sri Lakshmi Ganapathi - Areca Leaf Plates Manufacturers (Eluru)
+# Sri Lakshmi Ganapathi - Eco Plates Manufacturers (All-India Delivery)
 
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://python.org)
 [![Flask](https://img.shields.io/badge/Flask-3.1-green.svg)](https://flask.palletsprojects.com/)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-CDN-38B2AC.svg)](https://tailwindcss.com/)
 [![PWA](https://img.shields.io/badge/PWA-Ready-orange.svg)](https://web.dev/progressive-web-apps/)
-[![Status](https://img.shields.io/badge/Deployment-24%2F7%20Ready-success.svg)](#247-cloud-deployment-guide)
 
-A modern, mobile-first e-commerce web application and Progressive Web App (PWA) for **Sri Lakshmi Ganapathi - Areca Plates Manufacturers**, located in **Eluru, Andhra Pradesh**.
+A modern, mobile-first ordering web application and Progressive Web App (PWA) for **Sri Lakshmi Ganapathi - Eco Plates Manufacturers**.
 
 > **"Sustainable. Natural. Pure."**  
-> 100% natural, biodegradable, chemical-free dinnerware handcrafted from naturally fallen areca palm leaves.
+> 54+ varieties of 100% natural, biodegradable areca palm leaf plates, bowls, trays, compartment thalis, spoons, and traditional **Isthar Akkulu** leaf plates — delivered across **all of India**.
 
 ---
 
-## 🏭 Factory & Business Information
+## 📞 Contact Us & Business Information
 
-- **Manufacturer**: Sri Lakshmi Ganapathi Areca Plates Manufacturers
-- **Factory Unit**: `8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Andhra Pradesh - 534001`
-- **Owner**: Anand Majji (`9642677869`)
-- **Factory Dispatch**: `9849052800`
-- **Official UPI ID**: `anandmajji141@axl`
-- **Delivery**: Fast doorstep delivery across Eluru city & nearby mandals within 2-4 hours.
-
----
-
-## 🚀 Key Features
-
-1. **Zomato / Blinkit Style Mobile-First Interface**:
-   - Modern sticky top bar with real-time search, category navigation, and cart pill.
-   - Mobile bottom navigation bar (Home, Shop, Cart, Wishlist, Orders, Account/Owner).
-   - Instant pack size selectors (25 pcs base pack, 50 pcs, 100 pcs bulk savings).
-   - Bilingual support: **English** and **తెలుగు (Telugu)**.
-
-2. **Safe Doorstep Delivery with GPS Pinpoint**:
-   - Mandatory delivery address prompt at checkout (Door number, Street, Eluru Locality dropdown, Landmark, Pincode).
-   - One-click **"📍 Use Current Location"** button auto-pinpoints exact GPS coordinates (`lat`, `lng`).
-   - Safe delivery preferences (Call before arriving, Leave at doorstep, Leave with watchman, etc.).
-
-3. **Live Real-Time Order Tracking**:
-   - 5-stage Flipkart/Blinkit milestone tracker (`Placed` ➔ `Confirmed` ➔ `Packed` ➔ `Out for Delivery` ➔ `Delivered`).
-   - Real-time automatic background polling (every 3.5s) reflects status updates instantly with glowing pulse animations.
-   - Printable Tax Invoice / Packing Slip generator.
-
-4. **24/7 AI Smart Support Assistant**:
-   - Floating AI chat assistant powered by full knowledge base of Eluru factory products, plate sizes, wedding catering calculations, and real-time order tracking.
-
-5. **Owner Control Panel**:
-   - **Credentials**: Username `AnandMajji`, Password `@n@nd@123`
-   - Real-time business metrics (Today's orders, revenue, pending deliveries).
-   - Live order dispatch status manager with WhatsApp customer messaging.
-   - Products & pricing management, festival coupon generator, and CSV exports.
+- **Brand**: Sri Lakshmi Ganapathi - Eco Plates Manufacturers
+- **Manufacturing Unit**: `8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Eluru District, Andhra Pradesh - 534001`
+- **Contact Numbers (Priority Order)**:
+  1. **+91 9849052800** *(1st Priority — Always Available)*
+  2. **+91 8309729149** *(2nd Priority — Customer Support)*
+  3. **+91 9642677869** *(3rd Priority — Sales & Orders)*
+- **Company Gmail**: `Slgmanufacturers@gmail.com`
+- **Payment Mode**: **Cash on Delivery (COD) Only** (No online payments)
+- **Pricing**: **Price on Request** — Contact us directly for flexible custom pricing
+- **Delivery Coverage**: **Pan-India (All India)**
 
 ---
 
-## 🌐 24/7 Cloud Deployment Guide (Zero Sleep / No Shutdown)
+## 📦 Complete 54-Item Product Catalog
 
-To run this application 24/7 continuously so customers and the owner can access it at any time without server sleeping or delays:
-
-### Option 1: Koyeb (Recommended - 100% Free & Never Sleeps)
-1. Sign up for free at [koyeb.com](https://www.koyeb.com/).
-2. Click **Create App** ➔ Select **GitHub**.
-3. Select this repository.
-4. Koyeb automatically detects the `Dockerfile` or `requirements.txt` and `Procfile`.
-5. Set port to `8000`.
-6. Click **Deploy**! Your app will be live 24/7 with an SSL domain (e.g. `https://<your-app>.koyeb.app`). Koyeb free Eco tier does **not** sleep!
-
-### Option 2: Railway
-1. Sign up at [railway.app](https://railway.app/).
-2. Click **New Project** ➔ **Deploy from GitHub repo**.
-3. Select this repository.
-4. Railway automatically builds and deploys your app with 24/7 continuous uptime and persistent storage.
-
-### Option 3: Render (Free with 24/7 Keep-Alive Ping)
-1. Sign up at [render.com](https://render.com/).
-2. Click **New +** ➔ **Web Service** ➔ Connect your GitHub repository.
-3. Configure:
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `gunicorn app:app`
-4. Deploy the service.
-5. **To prevent Render free tier from sleeping after 15 minutes**:
-   - Go to [cron-job.org](https://cron-job.org) or [uptimerobot.com](https://uptimerobot.com) (both 100% free).
-   - Add a monitor pinging your live URL every 5 minutes: `https://<your-render-app>.onrender.com/api/settings`.
-   - This keeps your application awake 24 hours a day, 365 days a year without cost!
+1. **Square & Rectangle Plates (8)**: SI110 (10"), SI109 (9"), SI108 (8"), SI107 (7"), SI106 (6"), SI105 (5"), SI104 (4"), SI178 (7×8" Rectangle)
+2. **Round & Lip Plates (8)**: SI212 (12"), SI210 (10"), SI209 (9"), SI208 (8"), SI207 (7"), SI206 (6"), SI309 (9" Lip), SI306 (6" Lip)
+3. **Bowls (11)**: SI408 (8" Sq Deep), SI468 (6×8" Sq), SI465 (6.5" Pyramid), SI406 (6" Sq), SI405 (5" Sq), SI406 (4" Sq), SI306 (3" Sq), SI525 (2.5" Rd), SI535 (3.5" Rd), SI505 (5" Rd), SI585 (8" Rd Salad)
+4. **Trays (5)**: SI69D (6×9"), SI613 (11×13"), SI614 (10×14"), SI624 (2×4"), SI133 (13×3.5" Sushi Tray)
+5. **Assorted Shapes & Cutlery (9)**: HP65 (6×6.5" Heart), OP10 (10×6.5" Oval), DI24 (12" Rd 4CP), DI03 (10" Rd 3CP), HI3 (10" Heart 3CP), SI610 (6×10" 2CP), TI14 (10×14" 6CP), TI2 (10×12" 5CP), SP01 (6" Areca Spoon)
+6. **Isthar Akkulu / Leaf Plates (13)**: 10" Brown, 14" Brown/White, 15" Brown/White, 16" Brown/White (Sitting & Regular), 18" Brown/White (Sitting & Regular)
 
 ---
 
-## 💻 Local Development Setup
+## 📧 Enabling Live Gmail Notifications (Render Environment Variables)
 
-```bash
-# 1. Clone repository
-git clone <your-repo-url>
-cd sri-lakshmi-ganapathi
+The app sends automatic HTML emails via Gmail SMTP when:
+- A customer places a new order ➔ **`Slgmanufacturers@gmail.com`** (and confirmation to the customer's Gmail)
+- A customer submits a bulk enquiry ➔ **`Slgmanufacturers@gmail.com`**
+- Order status changes to **`Out for Delivery`** ➔ **Customer's Gmail**
+- Order status changes to **`Delivered`** ➔ **Customer's Gmail**
 
-# 2. Install dependencies
-pip install -r requirements.txt
-
-# 3. Initialize database (if running fresh)
-python init_db.py
-
-# 4. Start local development server
-python app.py
-```
-
-Visit `http://localhost:8000` in your browser.
+### Setup on Render:
+1. Enable **2-Step Verification** on the `Slgmanufacturers@gmail.com` Google account.
+2. Create a 16-character **Google App Password** at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. In **Render Dashboard** ➔ Your Web Service ➔ **Environment**, add:
+   - `SMTP_EMAIL` = `Slgmanufacturers@gmail.com`
+   - `SMTP_APP_PASSWORD` = `<your-16-character-app-password>`
+4. Save changes & redeploy. Use **Settings & Gmail → Send Test Email** in the Admin Hub to verify!
 
 ---
 
-## 📄 License
-Sri Lakshmi Ganapathi Areca Plates Manufacturers © 2026. All rights reserved.
+## 🚀 Live Hosting
+
+- **GitHub**: [Ganapathi-PlateBussinessWebsite](https://github.com/yashwanthPathiwada/Ganapathi-PlateBussinessWebsite)
+- **Live App**: [https://ganapathi-platebussinesswebsite.onrender.com/](https://ganapathi-platebussinesswebsite.onrender.com/)
