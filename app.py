@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 import json
 import time
@@ -19,9 +20,11 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "slg_store.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-# Company Constants (Updated Brand: ECO PLATES, 3 Priority Phones, Company Gmail)
+# Company Constants (Updated Brand: SLG ECO PLATES, slgeco.com, 3 Priority Phones, Company Gmail)
+SITE_DOMAIN = "slgeco.com"
+SITE_URL = "https://slgeco.com"
 COMPANY_NAME = "SRI LAKSHMI GANAPATHI - ECO PLATES MANUFACTURERS"
-COMPANY_SHORT = "Sri Lakshmi Ganapathi - Eco Plates"
+COMPANY_SHORT = "SLG - Eco Plates"
 COMPANY_TAGLINE = "Sustainable. Natural. Pure."
 COMPANY_ADDRESS = "8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Eluru District, Andhra Pradesh 534001"
 PRIMARY_PHONE = "9849052800"
@@ -29,8 +32,28 @@ SECONDARY_PHONE = "8309729149"
 THIRD_PHONE = "9642677869"
 COMPANY_PHONES_STR = "9849052800, 8309729149, 9642677869"
 COMPANY_EMAIL = "Slgmanufacturers@gmail.com"
+ELURU_PINCODES = {"534001", "534002", "534003", "534004", "534005", "534006", "534007"}
 
-# Auto-initialize & auto-migrate database schema, settings, and 54-item catalog
+def is_eluru_location(city: str = "", pincode: str = "", address: str = "") -> bool:
+    """COD is strictly allowed only for Eluru city / Eluru pincodes (534001-534007)."""
+    c = (city or "").strip().lower()
+    pc = (pincode or "").strip()
+    addr = (address or "").strip().lower()
+    if c:
+        return bool(re.search(r"\beluru\b", c)) or pc in ELURU_PINCODES
+    # Saved address fallback: extract explicit city segment (", <city>, <state>, India - <pin>")
+    if pc and pc in ELURU_PINCODES:
+        return True
+    pin_match = re.search(r"\b(53400[1-7])\b", addr)
+    if pin_match:
+        return True
+    parts = [p.strip() for p in addr.split(",")]
+    for part in parts:
+        if re.fullmatch(r"eluru(\s+(city|town|district))?", part):
+            return True
+    return False
+
+# Auto-initialize & auto-migrate database schema, owner credentials, 50-pc packs, and 54-item catalog
 def ensure_db():
     try:
         import init_db
@@ -44,10 +67,28 @@ def ensure_db():
         cols = [row[1] for row in cur.fetchall()]
         if cols and "customer_email" not in cols:
             cur.execute("ALTER TABLE orders ADD COLUMN customer_email TEXT")
-        # 2. Ensure latest brand settings (Eco, 3 priority numbers, Gmail, Pan-India)
+        # 2. Ensure latest brand settings & remove legacy upi_id
         for k, v in init_db.default_settings().items():
             cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
-        # 3. Sync 54-item catalog if old 14-item catalog is present
+        cur.execute("DELETE FROM settings WHERE key = 'upi_id'")
+        # 3. Migrate legacy owner account to slgecoplates / Slg@13072026 / SLG
+        cur.execute("SELECT id, username, full_name FROM users WHERE role = 'owner' ORDER BY id ASC LIMIT 1")
+        owner_row = cur.fetchone()
+        if owner_row and (owner_row[1] != 'slgecoplates' or owner_row[2] != 'SLG'):
+            new_hash = generate_password_hash('Slg@13072026')
+            owner_addrs = json.dumps([{
+                "id": 1,
+                "type": "Factory / Office",
+                "name": "SLG",
+                "mobile": PRIMARY_PHONE,
+                "address": COMPANY_ADDRESS,
+                "is_default": True
+            }])
+            cur.execute(
+                "UPDATE users SET username = 'slgecoplates', full_name = 'SLG', mobile = ?, email = ?, password_hash = ?, referral_code = 'SLG-ECO', addresses = ? WHERE id = ?",
+                (PRIMARY_PHONE, COMPANY_EMAIL, new_hash, owner_addrs, owner_row[0])
+            )
+        # 4. Sync 54-item catalog and enforce 50 pcs/pack & zero fixed prices
         cur.execute("SELECT COUNT(*) FROM products")
         prod_count = cur.fetchone()[0]
         cur.execute("SELECT COUNT(*) FROM products WHERE category = 'leaf_plates'")
@@ -59,8 +100,7 @@ def ensure_db():
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', init_db.CATALOG_PRODUCTS)
         else:
-            # Ensure prices remain removed (0.0) in catalog
-            cur.execute("UPDATE products SET price = 0.0, price_per_piece = 0.0")
+            cur.execute("UPDATE products SET price = 0.0, price_per_piece = 0.0, pack_size = 50")
         conn.commit()
         conn.close()
     except Exception as e:
@@ -147,7 +187,7 @@ def _build_email_wrapper(title: str, subtitle: str, body_html: str) -> str:
               <tr>
                 <td style="background:#F3EFE4;padding:14px 20px;text-align:center;font-size:11px;color:#5C6B5E;">
                   {COMPANY_ADDRESS}<br>
-                  Delivering Eco-Friendly Areca & Natural Leaf Plates Across All of India
+                  <a href="{SITE_URL}" style="color:#1F6B3A;font-weight:700;text-decoration:none;">{SITE_DOMAIN}</a> • Delivering Eco-Friendly Areca & Natural Leaf Plates Across All of India
                 </td>
               </tr>
             </table>
@@ -185,6 +225,10 @@ def send_new_order_email_to_company(order_dict: dict):
     cust_email = order_dict.get("customer_email", "") or "Not provided"
     cust_addr = order_dict.get("customer_address", "")
     notes = order_dict.get("delivery_notes", "") or "None"
+    pay_mode = order_dict.get("payment_mode", "COD")
+    pay_status = order_dict.get("payment_status", "")
+    is_eluru = pay_mode == "COD"
+    pay_note = "Cash on Delivery (Eluru Local Order)" if is_eluru else "Advance Payment Required — Outside Eluru (Confirm price & payment before dispatch)"
 
     body = f"""
     <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;">
@@ -192,30 +236,30 @@ def send_new_order_email_to_company(order_dict: dict):
       <div><b>Customer Name:</b> {cust_name}</div>
       <div><b>Customer Mobile:</b> <a href="tel:{cust_mobile}" style="color:#1F6B3A;font-weight:700;">+91 {cust_mobile}</a></div>
       <div><b>Customer Email:</b> {cust_email}</div>
-      <div><b>Payment Mode:</b> Cash on Delivery (Price to be finalized directly with customer)</div>
+      <div><b>Payment Policy:</b> <span style="color:{'#1F6B3A' if is_eluru else '#B45309'};font-weight:700;">{pay_note}</span></div>
       <div><b>Delivery Address:</b> {cust_addr}</div>
       <div><b>Notes:</b> {notes}</div>
     </div>
-    <h3 style="margin:16px 0 4px;font-size:14px;color:#1F6B3A;">Ordered Items ({len(items)})</h3>
+    <h3 style="margin:16px 0 4px;font-size:14px;color:#1F6B3A;">Ordered Items ({len(items)} • 50 pcs/pack)</h3>
     {_items_html_table(items)}
-    <p style="font-size:12px;color:#5C6B5E;">Please contact the customer to confirm pricing, packing & All-India dispatch timeline.</p>
+    <p style="font-size:12px;color:#5C6B5E;">Please contact the customer to confirm pricing{' and collect advance payment prior to dispatch' if not is_eluru else ', packing & Eluru delivery timing'}.</p>
     """
     html = _build_email_wrapper(
-        f"🆕 New Order Received: {order_id}",
+        f"🆕 New {'Eluru COD' if is_eluru else 'Outstation (Advance Payment)'} Order: {order_id}",
         f"Placed by {cust_name} (+91 {cust_mobile}) on {order_dict.get('created_at', '')}",
         body
     )
-    items_txt = "\n".join([f"- {it.get('name')} ({it.get('size')}) x {it.get('qty')} pack(s)" for it in items])
+    items_txt = "\n".join([f"- {it.get('name')} ({it.get('size')}) x {it.get('qty')} pack(s) of {it.get('pack', 50)} pcs" for it in items])
     text = (
-        f"NEW ORDER RECEIVED: {order_id}\n"
+        f"NEW ORDER RECEIVED ({SITE_DOMAIN}): {order_id}\n"
         f"Customer: {cust_name} (+91 {cust_mobile})\n"
         f"Email: {cust_email}\n"
         f"Address: {cust_addr}\n"
         f"Notes: {notes}\n"
-        f"Payment: Cash on Delivery (Price on Request)\n\n"
+        f"Payment: {pay_note} ({pay_status})\n\n"
         f"Items:\n{items_txt}\n"
     )
-    send_email_async(COMPANY_EMAIL, f"New Order {order_id} from {cust_name} | SLG Eco Plates", html, text)
+    send_email_async(COMPANY_EMAIL, f"New {'COD' if is_eluru else 'Prepaid Req'} Order {order_id} | SLG ({SITE_DOMAIN})", html, text)
 
 def send_order_placed_email_to_customer(order_dict: dict):
     cust_email = (order_dict.get("customer_email") or "").strip()
@@ -224,27 +268,35 @@ def send_order_placed_email_to_customer(order_dict: dict):
     order_id = order_dict["id"]
     items = order_dict.get("items", [])
     cust_name = order_dict.get("customer_name", "Customer")
+    pay_mode = order_dict.get("payment_mode", "COD")
+    is_eluru = pay_mode == "COD"
+    pay_summary = (
+        "Cash on Delivery (COD) — Available for Eluru"
+        if is_eluru
+        else "Advance Payment Required (Outside Eluru — Please contact SLG team to confirm price & payment before dispatch)"
+    )
     body = f"""
     <p style="font-size:13px;line-height:1.6;">Namaste <b>{cust_name}</b>,</p>
     <p style="font-size:13px;line-height:1.6;">
-      Thank you for placing your order with <b>{COMPANY_SHORT}</b>! We have received your request and our team will contact you shortly to confirm the best price based on your requirements and arrange dispatch.
+      Thank you for placing your order with <b>SLG — Sri Lakshmi Ganapathi Eco Plates Manufacturers</b> (<a href="{SITE_URL}" style="color:#1F6B3A;font-weight:700;">{SITE_DOMAIN}</a>)!
+      {'Our team will contact you shortly with the best pricing and arrange Eluru doorstep delivery.' if is_eluru else 'Since your delivery address is outside Eluru, Cash on Delivery is not available. Please contact our SLG team on the numbers below to confirm pricing and complete advance payment so we can dispatch your order promptly.'}
     </p>
     <div style="background:#FAF8F2;border:1px solid #E5DFD3;border-radius:10px;padding:14px;font-size:13px;line-height:1.6;margin:12px 0;">
       <div><b>Order ID:</b> <span style="color:#1F6B3A;font-family:monospace;">{order_id}</span></div>
-      <div><b>Status:</b> Placed</div>
-      <div><b>Payment Mode:</b> Cash on Delivery (COD)</div>
+      <div><b>Status:</b> {'Placed' if is_eluru else 'Order Request Placed (Awaiting Payment Confirmation)'}</div>
+      <div><b>Payment Mode:</b> {pay_summary}</div>
       <div><b>Delivery Address:</b> {order_dict.get('customer_address','')}</div>
     </div>
     {_items_html_table(items)}
-    <p style="font-size:12px;color:#5C6B5E;">You will receive another email as soon as your order is <b>Out for Delivery</b> and when it is <b>Delivered</b>.</p>
+    <p style="font-size:12px;color:#5C6B5E;">You will receive email updates when your order is <b>Out for Delivery</b> and when it is <b>Delivered</b>.</p>
     """
     html = _build_email_wrapper(
-        f"✅ Order Received: {order_id}",
+        f"✅ Order {'Confirmed' if is_eluru else 'Request Received'}: {order_id}",
         "Thank you for choosing 100% natural areca & leaf eco dinnerware!",
         body
     )
-    text = f"Namaste {cust_name}, your order {order_id} with Sri Lakshmi Ganapathi - Eco Plates Manufacturers has been placed (Cash on Delivery). Our team will contact you on price details shortly. Contact: {COMPANY_PHONES_STR}."
-    send_email_async(cust_email, f"Order Confirmed: {order_id} | Sri Lakshmi Ganapathi Eco Plates", html, text)
+    text = f"Namaste {cust_name}, your order {order_id} with SLG ({SITE_DOMAIN}) has been received. Payment: {pay_summary}. Contact SLG: {COMPANY_PHONES_STR}."
+    send_email_async(cust_email, f"Order {'Received' if is_eluru else 'Request (Payment Pending)'}: {order_id} | SLG Eco Plates", html, text)
 
 def send_status_email_to_customer(order_dict: dict, new_status: str):
     cust_email = (order_dict.get("customer_email") or "").strip()
@@ -259,7 +311,7 @@ def send_status_email_to_customer(order_dict: dict, new_status: str):
     if new_status == "Out for Delivery":
         title = f"🚚 Order {order_id} is Out for Delivery!"
         subtitle = "Your eco-friendly plates are on the way to your doorstep."
-        msg = "Exciting news! Your order has been dispatched and is now <b>Out for Delivery</b>. Please keep your phone reachable for a smooth delivery. Payment mode: <b>Cash on Delivery (COD)</b>."
+        msg = "Exciting news! Your order has been dispatched and is now <b>Out for Delivery</b>. Please keep your phone reachable for a smooth delivery."
         subject = f"Out for Delivery: Order {order_id} | Sri Lakshmi Ganapathi Eco Plates"
     else:
         title = f"🎉 Order {order_id} Delivered Successfully!"
@@ -860,9 +912,18 @@ def place_order():
                 "total": 0.0
             })
 
-        # Cash on Delivery ONLY (Online payments removed; pricing confirmed directly with customer)
-        payment_mode = "COD"
-        payment_status = "Cash on Delivery"
+        # Enforce COD ONLY for Eluru; all other cities/areas/states require advance payment via SLG team
+        delivery_city = (data.get("delivery_city") or "").strip()
+        delivery_pincode = (data.get("delivery_pincode") or "").strip()
+        is_eluru = is_eluru_location(delivery_city, delivery_pincode, cust_address)
+
+        if is_eluru:
+            payment_mode = "COD"
+            payment_status = "Cash on Delivery (Eluru)"
+        else:
+            payment_mode = "Advance Payment"
+            payment_status = "Payment Pending - Contact SLG"
+
         order_status = "Placed"
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         user_id = user["id"] if user else None
@@ -873,27 +934,28 @@ def place_order():
             items_json, subtotal, bulk_discount, coupon_code, coupon_discount,
             referral_credit_used, delivery_fee, gst_amount, total_amount, payment_mode,
             payment_status, upi_ref_id, order_status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, 0, 0, 0, 0, 'COD', 'Cash on Delivery', NULL, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, 0, 0, 0, 0, ?, ?, NULL, ?, ?, ?)
         ''', (
             order_id, user_id, cust_name, cust_mobile, cust_email,
             cust_address, delivery_notes, json.dumps(order_items_data),
-            order_status, now_str, now_str
+            payment_mode, payment_status, order_status, now_str, now_str
         ))
 
-        items_summary_lines = [f"• {it['name']} ({it['size']}) × {it['qty']} pack(s)" for it in order_items_data]
+        items_summary_lines = [f"• {it['name']} ({it['size']}) × {it['qty']} pack(s) of {it['pack']} pcs" for it in order_items_data]
         items_text = "\n".join(items_summary_lines)
 
-        notification_title = f"New Order: {order_id}"
+        pay_label = "Cash on Delivery (Eluru)" if is_eluru else "Advance Payment Required (Outside Eluru - Confirm payment before dispatch)"
+        notification_title = f"New {'COD' if is_eluru else 'Outstation'} Order: {order_id}"
         notification_msg = (
-            f"🌿 NEW ORDER RECEIVED (SLG ECO PLATES)!\n"
+            f"🌿 NEW ORDER RECEIVED (SLG - {SITE_DOMAIN})!\n"
             f"Order ID: {order_id}\n"
             f"Customer: {cust_name} ({cust_mobile})\n"
             f"Email: {cust_email or 'Not provided'}\n"
             f"Delivery Address: {cust_address}\n"
             f"Notes: {delivery_notes or 'None'}\n"
-            f"\nItems:\n{items_text}\n\n"
+            f"\nItems (50 pcs/pack):\n{items_text}\n\n"
             f"Pricing: Price on Request (Contact customer directly)\n"
-            f"Payment: Cash on Delivery (COD)\n"
+            f"Payment: {pay_label}\n"
             f"Status: Placed"
         )
 
@@ -903,7 +965,7 @@ def place_order():
         ''', (
             notification_title,
             notification_msg,
-            json.dumps({"order_id": order_id, "mobile": cust_mobile, "email": cust_email}),
+            json.dumps({"order_id": order_id, "mobile": cust_mobile, "email": cust_email, "is_eluru": is_eluru}),
             now_str
         ))
 
@@ -919,6 +981,7 @@ def place_order():
             "delivery_notes": delivery_notes,
             "items": order_items_data,
             "payment_mode": payment_mode,
+            "payment_status": payment_status,
             "created_at": now_str
         }
         send_new_order_email_to_company(order_dict)
@@ -926,19 +989,29 @@ def place_order():
 
         encoded_msg = urllib.parse.quote(notification_msg)
         primary_wa_link = f"https://api.whatsapp.com/send?phone=91{PRIMARY_PHONE}&text={encoded_msg}"
-        cust_wa_link = f"https://api.whatsapp.com/send?phone=91{cust_mobile}&text={urllib.parse.quote('Thank you for ordering with Sri Lakshmi Ganapathi - Eco Plates Manufacturers! Your order ' + order_id + ' has been placed (Cash on Delivery). Our team will contact you shortly regarding the best price details.')}"
+        cust_wa_msg = (
+            f"Thank you for ordering with SLG ({SITE_DOMAIN})! Your Eluru order {order_id} has been placed (Cash on Delivery). Our team will contact you shortly for best price confirmation."
+            if is_eluru
+            else f"Thank you for submitting order request {order_id} with SLG ({SITE_DOMAIN})! Since delivery is outside Eluru, please contact our SLG team ({COMPANY_PHONES_STR}) for price & advance payment confirmation before dispatch."
+        )
+        cust_wa_link = f"https://api.whatsapp.com/send?phone=91{cust_mobile}&text={urllib.parse.quote(cust_wa_msg)}"
 
         return jsonify({
             "success": True,
             "order_id": order_id,
             "total_amount": 0,
+            "is_eluru": is_eluru,
             "payment_mode": payment_mode,
             "payment_status": payment_status,
             "order_status": order_status,
             "customer_email": cust_email,
             "owner_whatsapp_url": primary_wa_link,
             "customer_whatsapp_url": cust_wa_link,
-            "message": "Order placed successfully! We will contact you shortly for best price confirmation & Pan-India dispatch."
+            "message": (
+                "Eluru order placed (Cash on Delivery)! SLG team will contact you shortly for price details."
+                if is_eluru
+                else "Order request received! Outside Eluru orders require advance payment after contacting SLG team for pricing."
+            )
         })
 
 @app.route("/api/orders/my-orders", methods=["GET"])
@@ -1525,9 +1598,13 @@ def get_public_settings():
             "third_phone": THIRD_PHONE,
             "owner_mobile": PRIMARY_PHONE,
             "company_email": COMPANY_EMAIL,
+            "site_url": SITE_URL,
+            "site_domain": SITE_DOMAIN,
             "delivery_coverage": "All India Delivery",
+            "cod_city": "Eluru",
+            "pack_size_default": 50,
             "opening_hours": s.get("opening_hours", "7:30 AM - 9:00 PM (Monday - Sunday)"),
-            "payment_mode_only": "COD",
+            "payment_policy": "COD for Eluru only; Advance payment required for other cities/states after contacting SLG.",
             "prices_hidden": True,
             "email_configured": is_smtp_configured()
         }
@@ -1673,9 +1750,9 @@ def support_chat():
     # Check pricing intent
     elif any(k in msg_lower for k in ["price", "cost", "rate", "prize", "how much", "ధర", "రేటు"]):
         if language == 'te':
-            reply = "మా వద్ద అన్ని రకాల అరెకా మరియు ఇస్తరాకుల ప్లేట్లకు ఉత్తమ ధరలు అందించబడతాయి! మీ ఆర్డర్ పరిమాణం మరియు అవసరాలను బట్టి మేము మీకు సరిపడే ధరను నిర్ణయిస్తాము.\n\n💡 ముందుగా యాప్‌లో ఆన్‌లైన్ ఆర్డర్ చేయండి — ధరల గురించి చింతించవద్దు!\n📞 నేరుగా మమ్మల్ని సంప్రదించండి:\n1) 9849052800 (మొదటి ప్రాధాన్యత)\n2) 8309729149 (రెండవ ప్రాధాన్యత)\n3) 9642677869 (మూడవ ప్రాధాన్యత)\n📧 Gmail: Slgmanufacturers@gmail.com"
+            reply = "మా వద్ద అన్ని రకాల అరెకా మరియు ఇస్తరాకుల ప్లేట్లు (ప్రతి ప్యాక్‌లో 50 పీసులు) ఉత్తమ ధరలకు అందించబడతాయి!\n\n• ఏలూరు (Eluru) వారికి క్యాష్ ఆన్ డెలివరీ (COD).\n• ఇతర నగరాలు / రాష్ట్రాల వారికి ముందుగా SLG టీమ్‌ను సంప్రదించి ధర & పేమెంట్ నిర్ధారించిన తర్వాతే ఆర్డర్ పంపబడుతుంది.\n\n📞 సంప్రదించండి:\n1) 9849052800 (మొదటి ప్రాధాన్యత)\n2) 8309729149 (రెండవ ప్రాధాన్యత)\n3) 9642677869 (మూడవ ప్రాధాన్యత)\n📧 Gmail: Slgmanufacturers@gmail.com"
         else:
-            reply = "We offer flexible, factory-direct custom pricing tailored to every customer's needs & order quantity!\n\n💡 Go ahead and place your order online freely — no fixed prices shown so we can offer you the very best deal directly.\n\n📞 Contact Us for Best Price:\n1) +91 9849052800 (1st Priority — Always Available)\n2) +91 8309729149 (2nd Priority)\n3) +91 9642677869 (3rd Priority)\n📧 Email: Slgmanufacturers@gmail.com"
+            reply = "We offer flexible, factory-direct custom pricing on all 54 varieties (50 pieces per pack)!\n\n• Eluru orders: Cash on Delivery (COD) available.\n• Other cities/states: Contact our SLG team for pricing & advance payment confirmation before dispatch.\n\n📞 Contact SLG for Best Price:\n1) +91 9849052800 (1st Priority — Always Available)\n2) +91 8309729149 (2nd Priority)\n3) +91 9642677869 (3rd Priority)\n📧 Email: Slgmanufacturers@gmail.com\n🌐 Website: slgeco.com"
         quick_replies = ["Browse All 54 Items", "Bulk Enquiry Form", "Contact Us"]
 
     # Check wedding / bulk catering / variety intent
@@ -1697,17 +1774,17 @@ def support_chat():
     # Check delivery intent
     elif any(k in msg_lower for k in ["delivery", "charge", "india", "eluru", "timing", "ship", "డెలివరీ", "చార్జీలు"]):
         if language == 'te':
-            reply = "🚚 ఆల్-ఇండియా డెలివరీ (భారతదేశం అంతటా):\nమేము ఏలూరు నుండి భారతదేశం అంతటా ఏ నగరానికి, పట్టణానికి లేదా గ్రామానికైనా సురక్షితంగా డెలివరీ చేస్తాము!\n• చెక్‌అవుట్‌లో మీ పూర్తి చిరునామా మరియు పిన్‌కోడ్ నమోదు చేయండి.\n• ఆర్డర్ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ పంపబడుతుంది."
+            reply = "🚚 ఆల్-ఇండియా డెలివరీ (slgeco.com):\n• ఏలూరు (Eluru): క్యాష్ ఆన్ డెలివరీ (COD) అందుబాటులో ఉంది.\n• ఇతర నగరాలు / రాష్ట్రాలు: నకిలీ ఆర్డర్లను నివారించడానికి, ముందుగా SLG టీమ్‌ను సంప్రదించి ధర & అడ్వాన్స్ పేమెంట్ చేసిన తర్వాతే ఆర్డర్ డిస్పాచ్ చేయబడుతుంది.\n• ఆర్డర్ బయలుదేరినప్పుడు మరియు చేరినప్పుడు మీ Gmail కు అప్‌డేట్ పంపబడుతుంది."
         else:
-            reply = "🚚 Pan-India Doorstep Delivery:\nWe deliver our eco plates & leaf plates all over India — enter your complete state, district, city/village and pincode at checkout!\n• Live order tracking right inside My Orders.\n• Automatic Gmail updates when your order is Out for Delivery and Delivered."
+            reply = "🚚 Pan-India Doorstep Delivery (slgeco.com):\n• Eluru: Cash on Delivery (COD) is available!\n• Other Cities / Areas / States: Please submit your order request and contact our SLG team for pricing & advance payment confirmation before dispatch.\n• Automatic Gmail updates when your order is Out for Delivery and Delivered."
         quick_replies = ["Track my order", "Payment options", "Contact Us"]
 
-    # Check payment intent (COD ONLY)
+    # Check payment intent (COD ONLY for Eluru; Advance Payment for other cities/states)
     elif any(k in msg_lower for k in ["payment", "upi", "cod", "cash", "gpay", "phonepe", "paytm", "online", "పేమెంట్", "యూపీఐ"]):
         if language == 'te':
-            reply = "💵 చెల్లింపు విధానం: క్యాష్ ఆన్ డెలివరీ (COD) మాత్రమే!\nఆన్‌లైన్ పేమెంట్స్ లేవు. మీరు యాప్‌లో సులభంగా ఆర్డర్ చేయవచ్చు, మరియు ధరల వివరాల కోసం మేము నేరుగా మీతో మాట్లాడతాము."
+            reply = "💵 చెల్లింపు విధానం:\n• ఏలూరు (Eluru) ఆర్డర్లకు మాత్రమే క్యాష్ ఆన్ డెలివరీ (COD) అందుబాటులో ఉంది.\n• ఇతర నగరాలు / పట్టణాలు / రాష్ట్రాల వారికి ముందుగా SLG టీమ్‌ను సంప్రదించి ధర & అడ్వాన్స్ పేమెంట్ పూర్తి చేసిన తర్వాతే ఆర్డర్ పంపబడుతుంది.\n📞 సంప్రదించండి: 9849052800, 8309729149, 9642677869"
         else:
-            reply = "💵 Payment Mode: Cash on Delivery (COD) Only!\nWe do not collect online payments on the app. Place your order online effortlessly, and our team will personally confirm the best price with you directly!"
+            reply = "💵 Payment Policy (SLG — slgeco.com):\n• Cash on Delivery (COD): Available ONLY for Eluru.\n• Other Cities / Areas / States: Please submit your order request and contact our SLG team directly for pricing & advance payment confirmation before dispatch.\n\n📞 Contact SLG: 9849052800 (1st), 8309729149 (2nd), 9642677869 (3rd)"
         quick_replies = ["Browse All 54 Items", "All-India Delivery", "Contact Us"]
 
     # Check contact us escalation
@@ -1742,6 +1819,30 @@ def serve_manifest():
 @app.route("/sw.js")
 def serve_sw():
     return send_from_directory(STATIC_DIR, "sw.js", mimetype="application/javascript")
+
+@app.route("/robots.txt")
+def serve_robots():
+    robots = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        f"Sitemap: {SITE_URL}/sitemap.xml\n"
+    )
+    return Response(robots, mimetype="text/plain")
+
+@app.route("/sitemap.xml")
+def serve_sitemap():
+    today = datetime.now().strftime("%Y-%m-%d")
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>{SITE_URL}/</loc>
+    <lastmod>{today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+"""
+    return Response(xml, mimetype="application/xml")
 
 @app.after_request
 def add_cache_headers(response):

@@ -139,8 +139,8 @@ const I18N = {
     landmarkLabel: "Landmark / Area",
     deliveryNotesLabel: "Delivery Instructions (optional)",
     paymentMethod: "Payment Method",
-    codTitle: "Cash on Delivery (COD)",
-    codDesc: "No online payment required! Place your order now and we will contact you directly to confirm best pricing & dispatch.",
+    codTitle: "Cash on Delivery (Eluru Only)",
+    codDesc: "COD is available only for Eluru. For other cities/states, please submit your order request and contact SLG team for price & advance payment confirmation before dispatch.",
     confirmOrder: "Place Order (COD)",
     ordersTitle: "My Orders",
     trackOrder: "Track Order",
@@ -245,8 +245,8 @@ const I18N = {
     landmarkLabel: "ల్యాండ్‌మార్క్ / ప్రాంతం",
     deliveryNotesLabel: "డెలివరీ సూచనలు (ఐచ్ఛికం)",
     paymentMethod: "చెల్లింపు విధానం",
-    codTitle: "క్యాష్ ఆన్ డెలివరీ (COD)",
-    codDesc: "ఆన్‌లైన్ పేమెంట్ లేదు! ఇప్పుడే ఆర్డర్ చేయండి, ధర మరియు డెలివరీ కోసం మేము నేరుగా సంప్రదిస్తాము.",
+    codTitle: "క్యాష్ ఆన్ డెలివరీ (ఏలూరు మాత్రమే)",
+    codDesc: "COD కేవలం ఏలూరుకే అందుబాటులో ఉంది. ఇతర నగరాలు/రాష్ట్రాల వారికి ధర & అడ్వాన్స్ పేమెంట్ కోసం SLG టీమ్‌ను సంప్రదించిన తర్వాతే ఆర్డర్ పంపబడుతుంది.",
     confirmOrder: "ఆర్డర్ ఖరారు చేయండి (COD)",
     ordersTitle: "నా ఆర్డర్లు",
     trackOrder: "ఆర్డర్ ట్రాక్ చేయండి",
@@ -397,7 +397,7 @@ function setLanguage(lang) {
 // Cart Management
 function addToCart(product, packMultiplier = 1) {
   const existingIndex = APP_STATE.cart.findIndex(it => it.id === product.id);
-  const packSize = product.pack_size || 25;
+  const packSize = product.pack_size || 50;
   const price = product.price;
 
   if (existingIndex > -1) {
@@ -793,7 +793,7 @@ function renderApp() {
         <div class="space-y-1.5">
           <h5 class="font-bold text-white uppercase text-[11px] tracking-wider mb-2">Manufacturing Unit</h5>
           <p class="text-green-200/90 leading-relaxed">${COMPANY_ADDRESS}</p>
-          <p class="text-[#A9D57B] font-semibold pt-1">🚚 Pan-India Delivery Available • 💵 COD Only</p>
+          <p class="text-[#A9D57B] font-semibold pt-1">🌐 slgeco.com • 🚚 Pan-India • COD in Eluru Only</p>
         </div>
       </div>
     </footer>
@@ -928,7 +928,7 @@ function renderHomeView() {
         <div class="relative z-10 max-w-2xl space-y-4">
           <div class="inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-semibold tracking-wide border border-white/20">
             <span>🌿</span>
-            <span>All-India Delivery • 54+ Eco & Leaf Varieties • COD Only</span>
+            <span>All-India Delivery • 54+ Varieties (50 pcs/pack) • COD in Eluru</span>
           </div>
 
           <h1 class="text-2xl sm:text-4xl font-extrabold font-serif leading-tight">
@@ -954,7 +954,7 @@ function renderHomeView() {
           <!-- Key promise strip -->
           <div class="pt-3 flex flex-wrap items-center gap-4 text-[11px] text-green-100 font-medium">
             <span>💬 Contact Us for Best Custom Price</span>
-            <span>💵 Cash on Delivery (COD) Only</span>
+            <span>💵 Cash on Delivery (Eluru Only) • Advance Payment Outside Eluru</span>
             <span>📧 Gmail Order Updates</span>
           </div>
         </div>
@@ -1594,7 +1594,7 @@ function renderAboutView() {
             <div class="inline-block bg-[#EBF5E9] text-[#1F6B3A] text-xs font-bold px-2.5 py-0.5 rounded uppercase">Eluru, AP • Pan-India Delivery</div>
             <h1 class="text-xl sm:text-2xl font-bold font-serif text-[#1F6B3A] mt-1">${t('brandName')}</h1>
             <p class="text-xs text-[#4B7F36] font-extrabold uppercase tracking-wider">${t('brandSubtitle')}</p>
-            <p class="text-xs text-gray-500 mt-1">${t('tagline')}</p>
+            <p class="text-[10px] text-gray-500 mt-1">${t('tagline')} • <a href="https://slgeco.com" class="font-bold text-[#1F6B3A] hover:underline">slgeco.com</a></p>
           </div>
         </div>
 
@@ -1714,7 +1714,7 @@ function renderCartView() {
                   ${APP_STATE.lang === 'te' && item.name_te ? item.name_te : item.name}
                 </h3>
                 <div class="text-[11px] text-gray-500">
-                  <span>${item.size}</span> • <span>Pack of ${item.pack || 25}</span>
+                  <span>${item.size}</span> • <span>Pack of ${item.pack || 50}</span>
                 </div>
                 <div class="text-[11px] font-semibold text-[#1F6B3A]">
                   💬 Price confirmed directly with us
@@ -1753,10 +1753,10 @@ function renderCartView() {
               </div>
               <div class="flex justify-between">
                 <span>Payment Mode</span>
-                <strong class="text-[#1F6B3A]">Cash on Delivery (COD)</strong>
+                <strong class="text-[#1F6B3A]">COD (Eluru Only)</strong>
               </div>
               <div class="p-2.5 bg-[#EBF5E9] border border-[#CDE3CE] rounded-lg text-[11px] text-[#1F6B3A] leading-snug">
-                <strong>💬 Flexible Pricing:</strong> No online payment needed. Place your order now and we will contact you directly to finalize the best price according to your requirement!
+                <strong>💬 Payment Policy:</strong> <b>COD is only for Eluru.</b> Other cities/states confirm price & advance payment directly with our SLG team before dispatch. Each pack has <b>50 pieces</b>!
               </div>
             </div>
 
@@ -1931,11 +1931,11 @@ function renderCheckoutView() {
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label class="block text-[11px] font-bold text-gray-700 mb-1">City / Town / District *</label>
-                    <input type="text" id="checkout-city" placeholder="e.g. Hyderabad, Vijayawada, Chennai, Mumbai..." required class="w-full text-xs p-2.5 bg-white border border-[#E5DFD3] rounded-xl focus:border-[#1F6B3A] focus:outline-none">
+                    <input type="text" id="checkout-city" oninput="updateCheckoutPaymentPolicyUI()" placeholder="e.g. Eluru (COD), Hyderabad, Chennai..." required class="w-full text-xs p-2.5 bg-white border border-[#E5DFD3] rounded-xl focus:border-[#1F6B3A] focus:outline-none">
                   </div>
                   <div>
                     <label class="block text-[11px] font-bold text-gray-700 mb-1">State / Union Territory *</label>
-                    <select id="checkout-state" class="w-full text-xs p-2.5 bg-white border border-[#E5DFD3] rounded-xl focus:border-[#1F6B3A] focus:outline-none">
+                    <select id="checkout-state" onchange="updateCheckoutPaymentPolicyUI()" class="w-full text-xs p-2.5 bg-white border border-[#E5DFD3] rounded-xl focus:border-[#1F6B3A] focus:outline-none">
                       ${INDIAN_STATES.map(st => `<option value="${st}">${st}</option>`).join('')}
                     </select>
                   </div>
@@ -1944,7 +1944,7 @@ function renderCheckoutView() {
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label class="block text-[11px] font-bold text-gray-700 mb-1">Pincode (6 Digits) *</label>
-                    <input type="text" id="checkout-pincode" maxlength="6" placeholder="e.g. 500001" required class="w-full text-xs p-2.5 bg-white border border-[#E5DFD3] rounded-xl font-mono focus:border-[#1F6B3A] focus:outline-none">
+                    <input type="text" id="checkout-pincode" oninput="updateCheckoutPaymentPolicyUI()" maxlength="6" placeholder="e.g. 534001 (Eluru) or 500001" required class="w-full text-xs p-2.5 bg-white border border-[#E5DFD3] rounded-xl font-mono focus:border-[#1F6B3A] focus:outline-none">
                   </div>
                   <div>
                     <label class="block text-[11px] font-bold text-gray-700 mb-1">Nearby Landmark (Optional)</label>
@@ -1983,21 +1983,9 @@ function renderCheckoutView() {
             </div>
           </div>
 
-          <!-- Payment Option: CASH ON DELIVERY ONLY -->
-          <div class="bg-white rounded-2xl border border-[#E5DFD3] p-4 sm:p-5 space-y-3 shadow-sm">
-            <h3 class="text-xs sm:text-sm font-bold text-gray-800 font-serif border-b border-gray-100 pb-2">
-              💵 ${t('paymentMethod')}
-            </h3>
-            <div class="p-3.5 rounded-xl border-2 border-[#1F6B3A] bg-[#EBF5E9] flex items-start gap-3">
-              <input type="radio" name="payment_mode" checked class="mt-1 w-4 h-4 text-[#1F6B3A]">
-              <div class="space-y-0.5">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs sm:text-sm font-bold text-gray-900">${t('codTitle')}</span>
-                  <span class="bg-[#1F6B3A] text-white text-[9px] font-extrabold px-2 py-0.5 rounded uppercase">Only Option</span>
-                </div>
-                <p class="text-xs text-gray-700">${t('codDesc')}</p>
-              </div>
-            </div>
+          <!-- Payment Policy Block (COD ONLY for Eluru; Advance Payment for Other Cities/States) -->
+          <div id="checkout-payment-policy-box" class="bg-white rounded-2xl border border-[#E5DFD3] p-4 sm:p-5 space-y-3 shadow-sm">
+            ${renderCheckoutPaymentPolicyInner(getCheckoutEluruStatus())}
           </div>
         </div>
 
@@ -2007,15 +1995,16 @@ function renderCheckoutView() {
             <h3 class="text-sm font-bold text-[#1A2E1F] border-b border-gray-100 pb-2 font-serif">${t('orderSummary')}</h3>
             <div class="space-y-1.5 text-xs text-gray-700">
               <div class="flex justify-between"><span>Items</span><strong>${APP_STATE.cart.length} varieties</strong></div>
-              <div class="flex justify-between"><span>Total Packs</span><strong>${totalPacks} pack(s)</strong></div>
-              <div class="flex justify-between"><span>Payment</span><strong class="text-[#1F6B3A]">Cash on Delivery</strong></div>
-              <div class="flex justify-between"><span>Price</span><strong class="text-[#1F6B3A]">Contact Us</strong></div>
+              <div class="flex justify-between"><span>Total Packs</span><strong>${totalPacks} pack(s) (50 pcs/pack)</strong></div>
+              <div class="flex justify-between"><span>Payment</span><strong id="checkout-summary-payment" class="${getCheckoutEluruStatus() ? 'text-[#1F6B3A]' : 'text-amber-700'}">${getCheckoutEluruStatus() ? 'COD (Eluru Only)' : 'Advance Payment'}</strong></div>
+              <div class="flex justify-between"><span>Price</span><strong class="text-[#1F6B3A]">Contact SLG</strong></div>
             </div>
             <div class="p-2.5 bg-[#FAF8F2] border border-[#E5DFD3] rounded-lg text-[11px] text-gray-600">
-              Need instant price discussion? Call us anytime at <strong>9849052800</strong>, <strong>8309729149</strong>, or <strong>9642677869</strong>.
+              <strong>Policy:</strong> COD is only for <b>Eluru</b>. Other cities/states confirm price & advance payment with SLG team before dispatch.<br>
+              📞 <strong>9849052800</strong> • <strong>8309729149</strong> • <strong>9642677869</strong>
             </div>
             <button id="confirm-order-btn" onclick="submitFinalOrder()" class="w-full bg-[#1F6B3A] hover:bg-[#18532D] text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2">
-              <span>${t('confirmOrder')}</span>
+              <span id="confirm-order-btn-text">${getCheckoutEluruStatus() ? 'Place Order (COD - Eluru)' : 'Submit Order Request (Advance Payment)'}</span>
               <span>➔</span>
             </button>
           </div>
@@ -2023,6 +2012,88 @@ function renderCheckoutView() {
       </div>
     </div>
   `;
+}
+
+function isEluruAddressText(city = '', pincode = '', addr = '') {
+  const c = (city || '').trim().toLowerCase();
+  const pc = (pincode || '').trim();
+  const a = (addr || '').trim().toLowerCase();
+  const eluruPins = ['534001', '534002', '534003', '534004', '534005', '534006', '534007'];
+  if (c) {
+    return /\beluru\b/.test(c) || eluruPins.includes(pc);
+  }
+  if (eluruPins.includes(pc)) return true;
+  if (/\b53400[1-7]\b/.test(a)) return true;
+  return a.split(',').some(p => /^eluru(\s+(city|town|district))?$/.test(p.trim()));
+}
+
+function getCheckoutEluruStatus() {
+  const user = APP_STATE.user;
+  const addresses = (user && user.addresses) || [];
+  if (addresses.length > 0 && checkoutSelectedAddressIndex >= 0 && addresses[checkoutSelectedAddressIndex]) {
+    return isEluruAddressText('', '', addresses[checkoutSelectedAddressIndex].address || '');
+  }
+  const cityEl = document.getElementById('checkout-city');
+  const pinEl = document.getElementById('checkout-pincode');
+  if (!cityEl && !pinEl) return false;
+  return isEluruAddressText(cityEl ? cityEl.value : '', pinEl ? pinEl.value : '', '');
+}
+
+function renderCheckoutPaymentPolicyInner(isEluru) {
+  if (isEluru) {
+    return `
+      <h3 class="text-xs sm:text-sm font-bold text-gray-800 font-serif border-b border-gray-100 pb-2">
+        💵 Payment Method (Eluru Local Order)
+      </h3>
+      <div class="p-3.5 rounded-xl border-2 border-[#1F6B3A] bg-[#EBF5E9] flex items-start gap-3">
+        <input type="radio" name="payment_mode" checked class="mt-1 w-4 h-4 text-[#1F6B3A]">
+        <div class="space-y-0.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs sm:text-sm font-bold text-gray-900">Cash on Delivery (COD)</span>
+            <span class="bg-[#1F6B3A] text-white text-[9px] font-extrabold px-2 py-0.5 rounded uppercase">Available for Eluru</span>
+          </div>
+          <p class="text-xs text-gray-700">Great news! COD is available for Eluru deliveries. Our SLG team will contact you to confirm the best price before delivery.</p>
+        </div>
+      </div>
+    `;
+  }
+  return `
+    <h3 class="text-xs sm:text-sm font-bold text-amber-900 font-serif border-b border-amber-100 pb-2">
+      🔒 Payment Policy (Outside Eluru — No COD)
+    </h3>
+    <div class="p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-2.5">
+      <div class="flex items-start gap-2.5">
+        <span class="text-lg">⚠️</span>
+        <div class="space-y-1">
+          <p class="text-xs sm:text-sm font-bold text-amber-900">Advance Payment Required for Other Cities & States</p>
+          <p class="text-xs text-amber-800 leading-relaxed">
+            To prevent fake or cancelled long-distance orders, <strong>Cash on Delivery (COD) is available only for Eluru</strong>.
+            For other cities, towns & states, please submit your order request and <strong>contact our SLG team for pricing & payment confirmation</strong> — once confirmed, your order will be dispatched promptly!
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
+        <a href="tel:9849052800" class="bg-[#1F6B3A] text-white px-3 py-1.5 rounded-lg">📞 Call 9849052800 (1st)</a>
+        <a href="tel:8309729149" class="bg-white border border-[#1F6B3A] text-[#1F6B3A] px-3 py-1.5 rounded-lg">📞 8309729149 (2nd)</a>
+        <a href="https://api.whatsapp.com/send?phone=919849052800&text=Namaste%20SLG!%20I%20am%20ordering%20from%20outside%20Eluru.%20Please%20share%20price%20%26%20payment%20details." target="_blank" class="bg-[#25D366] text-white px-3 py-1.5 rounded-lg">💬 WhatsApp SLG</a>
+      </div>
+    </div>
+  `;
+}
+
+function updateCheckoutPaymentPolicyUI() {
+  const isEluru = getCheckoutEluruStatus();
+  const box = document.getElementById('checkout-payment-policy-box');
+  if (box) box.innerHTML = renderCheckoutPaymentPolicyInner(isEluru);
+  const sumPay = document.getElementById('checkout-summary-payment');
+  if (sumPay) {
+    sumPay.textContent = isEluru ? 'COD (Eluru Only)' : 'Advance Payment';
+    sumPay.className = isEluru ? 'text-[#1F6B3A]' : 'text-amber-700';
+  }
+  const btnTxt = document.getElementById('confirm-order-btn-text');
+  if (btnTxt) {
+    btnTxt.textContent = isEluru ? 'Place Order (COD - Eluru)' : 'Submit Order Request (Advance Payment)';
+  }
 }
 
 function selectCheckoutAddress(idx) {
@@ -2090,6 +2161,8 @@ async function submitFinalOrder() {
   let deliveryAddressText = '';
   let contactName = '';
   let contactMobile = '';
+  let deliveryCity = '';
+  let deliveryPincode = '';
 
   if (addresses.length > 0 && checkoutSelectedAddressIndex >= 0 && addresses[checkoutSelectedAddressIndex]) {
     const selected = addresses[checkoutSelectedAddressIndex];
@@ -2116,6 +2189,8 @@ async function submitFinalOrder() {
     const pincode = pincodeInput ? pincodeInput.value.trim() : '';
     const landmark = landmarkInput ? landmarkInput.value.trim() : '';
     const addrType = typeSelect ? typeSelect.value : 'Home';
+    deliveryCity = city;
+    deliveryPincode = pincode;
 
     [nameInput, mobileInput, doorInput, streetInput, cityInput, pincodeInput].forEach(el => el && el.classList.remove('border-red-500', 'ring-2', 'ring-red-200'));
 
@@ -2160,14 +2235,17 @@ async function submitFinalOrder() {
     const safeSelectedText = checkoutSafeInstructions.map(k => safeLabels[k]).filter(Boolean).join(', ');
     const combinedNotes = `${safeSelectedText ? `[Safe Delivery: ${safeSelectedText}] ` : ''}${customNotes}`.trim();
 
+    const isEluruOrder = isEluruAddressText(deliveryCity, deliveryPincode, deliveryAddressText);
     const payload = {
       customer_name: contactName,
       customer_mobile: contactMobile,
       customer_email: customerEmail,
       customer_address: deliveryAddressText,
+      delivery_city: deliveryCity,
+      delivery_pincode: deliveryPincode,
       delivery_notes: combinedNotes,
       items: APP_STATE.cart,
-      payment_mode: 'COD'
+      payment_mode: isEluruOrder ? 'COD' : 'Advance Payment'
     };
 
     const res = await apiRequest('/api/orders', { method: 'POST', body: payload });
@@ -2187,15 +2265,16 @@ async function submitFinalOrder() {
 
 // ----------------- ORDER SUCCESS VIEW -----------------
 function renderOrderSuccessView() {
-  const o = APP_STATE.lastPlacedOrder || { order_id: 'SLG-2612-0001', payment_mode: 'COD' };
+  const o = APP_STATE.lastPlacedOrder || { order_id: 'SLG-2612-0001', payment_mode: 'COD', is_eluru: true };
+  const isEluru = o.is_eluru !== false && o.payment_mode === 'COD';
 
   return `
     <div class="max-w-md mx-auto px-4 pt-8 text-center space-y-5">
-      <div class="w-20 h-20 mx-auto rounded-full bg-[#EBF5E9] border-4 border-[#7DB545] flex items-center justify-center text-3xl animate-bounce">✅</div>
+      <div class="w-20 h-20 mx-auto rounded-full ${isEluru ? 'bg-[#EBF5E9] border-[#7DB545]' : 'bg-amber-50 border-amber-400'} border-4 flex items-center justify-center text-3xl animate-bounce">${isEluru ? '✅' : '📋'}</div>
 
       <div class="space-y-1">
-        <h1 class="text-xl sm:text-2xl font-bold font-serif text-[#1F6B3A]">Order Placed Successfully!</h1>
-        <p class="text-xs text-gray-600">Thank you for choosing Sri Lakshmi Ganapathi - Eco Plates Manufacturers!</p>
+        <h1 class="text-xl sm:text-2xl font-bold font-serif text-[#1F6B3A]">${isEluru ? 'Order Placed Successfully!' : 'Order Request Received!'}</h1>
+        <p class="text-xs text-gray-600">${isEluru ? 'Thank you for choosing SLG — Sri Lakshmi Ganapathi Eco Plates Manufacturers!' : 'Outside Eluru delivery requires advance payment after confirming pricing with our SLG team.'}</p>
       </div>
 
       <div class="bg-white rounded-2xl border border-[#E5DFD3] p-5 text-left space-y-3 shadow-sm text-xs">
@@ -2204,12 +2283,12 @@ function renderOrderSuccessView() {
           <span class="font-mono font-extrabold text-[#1F6B3A] text-sm">${o.order_id}</span>
         </div>
         <div class="flex justify-between border-b border-gray-100 pb-2">
-          <span class="text-gray-500">Payment Mode:</span>
-          <span class="font-bold text-gray-800">Cash on Delivery (COD)</span>
+          <span class="text-gray-500">Payment Policy:</span>
+          <span class="font-bold ${isEluru ? 'text-[#1F6B3A]' : 'text-amber-700'}">${isEluru ? 'Cash on Delivery (Eluru)' : 'Advance Payment Required'}</span>
         </div>
         <div class="flex justify-between border-b border-gray-100 pb-2">
-          <span class="text-gray-500">Pricing:</span>
-          <span class="font-bold text-[#1F6B3A]">We will contact you directly!</span>
+          <span class="text-gray-500">Status:</span>
+          <span class="font-bold text-gray-800">${o.payment_status || (isEluru ? 'COD (Eluru)' : 'Payment Pending - Contact SLG')}</span>
         </div>
         <div class="flex justify-between">
           <span class="text-gray-500">Email Updates:</span>
@@ -2217,10 +2296,10 @@ function renderOrderSuccessView() {
         </div>
       </div>
 
-      <div class="bg-[#EBF5E9] border border-[#CDE3CE] rounded-xl p-3 text-xs text-gray-700 space-y-1">
-        <p class="font-bold text-[#1F6B3A]">📞 Contact Us Anytime for Price Discussion:</p>
+      <div class="${isEluru ? 'bg-[#EBF5E9] border-[#CDE3CE]' : 'bg-amber-50 border-amber-300'} border rounded-xl p-3 text-xs text-gray-800 space-y-1">
+        <p class="font-bold ${isEluru ? 'text-[#1F6B3A]' : 'text-amber-900'}">📞 ${isEluru ? 'Contact SLG for Price Confirmation:' : 'Contact SLG Now for Price & Advance Payment:'}</p>
         <p><strong>9849052800</strong> (1st) • <strong>8309729149</strong> (2nd) • <strong>9642677869</strong> (3rd)</p>
-        <p class="text-[11px]">📧 ${COMPANY_EMAIL}</p>
+        <p class="text-[11px]">📧 ${COMPANY_EMAIL} • 🌐 slgeco.com</p>
       </div>
 
       <div class="space-y-2">
@@ -2230,7 +2309,7 @@ function renderOrderSuccessView() {
 
         ${o.owner_whatsapp_url ? `
           <a href="${o.owner_whatsapp_url}" target="_blank" class="block w-full bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold py-2.5 rounded-xl text-xs shadow-sm">
-            💬 Send Order Details to Us on WhatsApp
+            💬 Send Order Details to SLG on WhatsApp
           </a>
         ` : ''}
 
@@ -3180,7 +3259,7 @@ function renderLoginForm() {
           type="text" 
           id="login-username" 
           required 
-          placeholder="e.g. AnandMajji or 9848012345" 
+          placeholder="e.g. username or 9849052800" 
           class="w-full text-xs sm:text-sm p-2.5 bg-[#FAF8F2] border border-[#E5DFD3] rounded-lg focus:outline-none focus:border-[#1F6B3A]"
         >
       </div>
@@ -4068,7 +4147,11 @@ function renderOwnerOrderCard(o) {
             <option value="Cancelled" ${o.order_status === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
           </select>
 
-
+          ${o.payment_mode !== 'COD' && o.payment_status !== 'Advance Paid (Confirmed)' && o.payment_status !== 'Verified' ? `
+            <button onclick="handleMarkAdvancePaid('${o.id}')" class="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2.5 py-1 rounded-lg text-xs">
+              ✓ Mark Payment Received
+            </button>
+          ` : ''}
         </div>
 
         <!-- Print Slip & WhatsApp -->
@@ -4097,6 +4180,19 @@ async function handleUpdateOrderStatus(orderId, newStatus) {
       body: { status: newStatus }
     });
     showToast(`Order ${orderId} status set to ${newStatus}`);
+    await refreshOwnerDashboard();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function handleMarkAdvancePaid(orderId) {
+  try {
+    await apiRequest(`/api/owner/orders/${orderId}/verify-payment`, {
+      method: 'PUT',
+      body: { payment_status: 'Advance Paid (Confirmed)' }
+    });
+    showToast(`Advance payment marked as received for ${orderId}`);
     await refreshOwnerDashboard();
   } catch (err) {
     showToast(err.message, 'error');
@@ -4291,7 +4387,7 @@ function openProductEditModal(productId = null) {
     name_te: '',
     category: 'round_plates',
     size: '10 Inch',
-    pack_size: 25,
+    pack_size: 50,
     price: 0,
     price_per_piece: 0,
     description: '',
@@ -4845,7 +4941,7 @@ async function handleChangeOwnerPassword() {
       method: 'POST',
       body: { current_password: oldPw, new_password: newPw }
     });
-    showToast("Owner password updated successfully!");
+    showToast("SLG admin password updated successfully!");
     document.getElementById('owner-old-pw').value = '';
     document.getElementById('owner-new-pw').value = '';
   } catch (e) {

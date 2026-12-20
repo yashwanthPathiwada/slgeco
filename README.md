@@ -14,15 +14,13 @@ A modern, mobile-first ordering web application and Progressive Web App (PWA) fo
 
 ## 📞 Contact Us & Business Information
 
-- **Brand**: Sri Lakshmi Ganapathi - Eco Plates Manufacturers
-- **Manufacturing Unit**: `8-176, Block 3, Sunkaravaari Thota, Madhepalli Road, Eluru, Eluru District, Andhra Pradesh - 534001`
-- **Contact Numbers (Priority Order)**:
-  1. **+91 9849052800** *(1st Priority — Always Available)*
-  2. **+91 8309729149** *(2nd Priority — Customer Support)*
-  3. **+91 9642677869** *(3rd Priority — Sales & Orders)*
-- **Company Gmail**: `Slgmanufacturers@gmail.com`
-- **Payment Mode**: **Cash on Delivery (COD) Only** (No online payments)
-- **Pricing**: **Price on Request** — Contact us directly for flexible custom pricing
+- **Website / Custom Domain**: `https://slgeco.com`
+- **Brand**: SLG — Sri Lakshmi Ganapathi - Eco Plates Manufacturers
+- **Pack Size**: **50 pieces per pack** across all 54 items
+- **Payment Policy**:
+  - **Eluru**: Cash on Delivery (**COD**) available
+  - **All Other Cities / Areas / States**: Advance payment required after contacting the SLG team for pricing (protects against fake/cancelled outstation COD orders)
+- **Pricing**: **Price on Request** — Contact SLG directly for flexible custom pricing
 - **Delivery Coverage**: **Pan-India (All India)**
 
 ---
@@ -59,4 +57,5 @@ The app sends automatic HTML emails via Gmail SMTP when:
 ## 🚀 Live Hosting
 
 - **GitHub**: [Ganapathi-PlateBussinessWebsite](https://github.com/yashwanthPathiwada/Ganapathi-PlateBussinessWebsite)
-- **Live App**: [https://ganapathi-platebussinesswebsite.onrender.com/](https://ganapathi-platebussinesswebsite.onrender.com/)
+- **Primary Domain**: [https://slgeco.com](https://slgeco.com) *(Render origin: [ganapathi-platebussinesswebsite.onrender.com](https://ganapathi-platebussinesswebsite.onrender.com/))*
+- **SEO Endpoints**: `/robots.txt` and `/sitemap.xml` configured for `https://slgeco.com`

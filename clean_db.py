@@ -16,7 +16,7 @@ cur.execute('DELETE FROM notifications')
 # 4. Clear all demo referrals
 cur.execute('DELETE FROM referrals')
 
-# 5. Clear all demo customers (keep ONLY the owner AnandMajji)
+# 5. Clear all demo customers (keep ONLY the SLG admin account: slgecoplates)
 cur.execute("DELETE FROM users WHERE role != 'owner'")
 cur.execute("UPDATE users SET wallet_balance = 0.0 WHERE role = 'owner'")
 

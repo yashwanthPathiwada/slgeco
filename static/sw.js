@@ -1,9 +1,9 @@
-const CACHE_NAME = 'slg-eco-v3';
+const CACHE_NAME = 'slg-eco-v3.1';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
-  '/static/css/styles.css?v=3.0',
-  '/static/js/app.js?v=3.0',
+  '/static/css/styles.css?v=3.1',
+  '/static/js/app.js?v=3.1',
   '/static/assets/images/brand_logo.png?v=3.0',
   '/static/assets/images/leaf_emblem.png?v=3.0',
   '/static/assets/images/ganesha.png',
